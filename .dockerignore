@@ -1,0 +1,32 @@
+# Dependencies & build output
+node_modules/
+dist/
+build/
+coverage/
+
+# Local SQLite database, WAL/SHM, backups, and runtime logs
+data/
+*.db
+*.db-wal
+*.db-shm
+*.backup*
+*.log
+
+# Environment variables and secret files
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+*.secret*
+service-account*.json
+
+# VCS, editor, and non-runtime artifacts
+.git/
+.gitignore
+.aistudio/
+.DS_Store
+DATABASE_BACKUP.md
+supabase/

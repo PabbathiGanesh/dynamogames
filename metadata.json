@@ -1,0 +1,6 @@
+{
+  "name": "Cricket Arena – IPL Auction 2027",
+  "description": "Real-time multiplayer IPL 2027 cricket auction simulator with guest access, AI franchise managers, server-authoritative bidding, and full squad management.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
