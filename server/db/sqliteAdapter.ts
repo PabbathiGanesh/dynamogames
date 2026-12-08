@@ -52,7 +52,7 @@ import {
 } from './types.ts';
 
 const OFFICIAL_DATASET_VERSION = 'official_ipl2027_v2';
-const OFFICIAL_PURSES_VERSION = 'ipl2027_purses_v1';
+const OFFICIAL_PURSES_VERSION = 'ipl2027_purses_v2';
 
 const UPSERT_PLAYER_SQL = `
   INSERT INTO players (
@@ -414,16 +414,35 @@ class SqliteDatabaseAdapter implements DatabaseAdapter {
       return;
     }
 
-    const updateStmt = db.prepare(`
-      UPDATE franchises
-      SET initial_purse_lakhs = ?, official_purse_lakhs = ?
-      WHERE code = ?
-    `);
+    const pbksSeed = INITIAL_FRANCHISES.find((f) => f.code === 'PBKS');
+    const pbksNotes =
+      pbksSeed?.notes ??
+      'Configured at ₹17.60 Cr. Marco Jansen is marked WITHDRAWN; his previous ₹7.00 Cr salary is already reflected in this purse.';
 
     const tx = db.transaction(() => {
-      for (const [code, purseLakhs] of Object.entries(OFFICIAL_IPL_2027_PURSES_LAKHS)) {
-        updateStmt.run(purseLakhs, purseLakhs, code);
+      if (meta?.value === 'ipl2027_purses_v1') {
+        // Targeted PBKS-only correction (2560 -> 1760 lakhs / ₹17.60 Cr); leave the other 9 franchises untouched
+        db.prepare(`
+          UPDATE franchises
+          SET initial_purse_lakhs = ?, official_purse_lakhs = ?, notes = ?
+          WHERE code = 'PBKS'
+        `).run(OFFICIAL_IPL_2027_PURSES_LAKHS.PBKS, OFFICIAL_IPL_2027_PURSES_LAKHS.PBKS, pbksNotes);
+      } else {
+        const updateStmt = db.prepare(`
+          UPDATE franchises
+          SET initial_purse_lakhs = ?, official_purse_lakhs = ?
+          WHERE code = ?
+        `);
+        for (const [code, purseLakhs] of Object.entries(OFFICIAL_IPL_2027_PURSES_LAKHS)) {
+          updateStmt.run(purseLakhs, purseLakhs, code);
+        }
+        db.prepare(`
+          UPDATE franchises
+          SET notes = ?
+          WHERE code = 'PBKS' AND notes LIKE '%25.60%'
+        `).run(pbksNotes);
       }
+
       db.prepare(
         `INSERT INTO db_meta (key, value) VALUES ('official_purses_version', ?)
          ON CONFLICT(key) DO UPDATE SET value = excluded.value`

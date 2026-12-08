@@ -251,6 +251,18 @@ export default function App() {
     loadPublicData(mode);
   };
 
+  const handleRoomUnavailable = useCallback((message?: string) => {
+    setRoom(null);
+    setBidError(null);
+    setWsConnected(false);
+    syncRoomQueryParam(null);
+    setSessionNotice(
+      message ||
+        'This auction room has ended or is no longer available on the server.'
+    );
+    setView('HOME');
+  }, []);
+
   // Real-time WebSocket subscription for active room (authenticated automatically via HttpOnly cookie)
   useEffect(() => {
     const roomCode = room?.code;
@@ -266,6 +278,7 @@ export default function App() {
     }
 
     let stopped = false;
+    let reconnectAttempt = 0;
 
     const connect = () => {
       if (stopped) return;
@@ -283,6 +296,7 @@ export default function App() {
         try {
           const msg = JSON.parse(String(event.data));
           if (msg.type === 'room:state' && msg.state) {
+            reconnectAttempt = 0;
             const nextState = msg.state as RoomState;
             setClockOffsetMs(Date.now() - nextState.serverTime);
             setRoom(nextState);
@@ -294,8 +308,31 @@ export default function App() {
             setBidError(msg.error || 'Bid rejected by server.');
           } else if (msg.type === 'auth:expired') {
             stopped = true;
+            if (reconnectTimerRef.current) {
+              clearTimeout(reconnectTimerRef.current);
+              reconnectTimerRef.current = null;
+            }
             ws.close();
             handleGuestSessionExpired(roomCode);
+          } else if (msg.type === 'error') {
+            const errText = String(msg.error || '');
+            const isRoomGone =
+              msg.code === 'ROOM_NOT_FOUND' ||
+              msg.code === 'ROOM_ACCESS_DENIED' ||
+              /room not found|join the room/i.test(errText);
+            if (isRoomGone) {
+              stopped = true;
+              if (reconnectTimerRef.current) {
+                clearTimeout(reconnectTimerRef.current);
+                reconnectTimerRef.current = null;
+              }
+              ws.close();
+              handleRoomUnavailable(
+                msg.code === 'ROOM_NOT_FOUND' || /room not found/i.test(errText)
+                  ? `Auction room ${roomCode} has ended or is no longer available on the server.`
+                  : errText || `Unable to reconnect to room ${roomCode}.`
+              );
+            }
           }
         } catch {
           // ignore malformed messages
@@ -305,7 +342,12 @@ export default function App() {
       ws.onclose = () => {
         setWsConnected(false);
         if (!stopped) {
-          reconnectTimerRef.current = setTimeout(connect, 1800);
+          const delayMs = Math.min(15000, 1500 * Math.pow(2, reconnectAttempt));
+          reconnectAttempt += 1;
+          if (reconnectTimerRef.current) {
+            clearTimeout(reconnectTimerRef.current);
+          }
+          reconnectTimerRef.current = setTimeout(connect, delayMs);
         }
       };
 
@@ -318,13 +360,16 @@ export default function App() {
 
     return () => {
       stopped = true;
-      if (reconnectTimerRef.current) clearTimeout(reconnectTimerRef.current);
+      if (reconnectTimerRef.current) {
+        clearTimeout(reconnectTimerRef.current);
+        reconnectTimerRef.current = null;
+      }
       if (wsRef.current) {
         wsRef.current.close();
         wsRef.current = null;
       }
     };
-  }, [room?.code, guest?.guestId, loadPublicData, handleGuestSessionExpired]);
+  }, [room?.code, guest?.guestId, loadPublicData, handleGuestSessionExpired, handleRoomUnavailable]);
 
   // Handlers
   const handleEnterGuest = async (username: string) => {

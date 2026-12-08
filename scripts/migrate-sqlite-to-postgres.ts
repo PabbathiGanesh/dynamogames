@@ -36,6 +36,11 @@ export interface TableSpec {
  * Exact foreign-key-safe migration order and canonical full-column definitions
  * aligned 1:1 with data/cricket_arena.db and supabase/schema.sql.
  * (active_rooms is intentionally excluded; it belongs to Phase 2C.)
+ *
+ * Recommended fresh PostgreSQL initialization order:
+ *   1. Apply supabase/schema.sql to the empty PostgreSQL database.
+ *   2. Run this script (scripts/migrate-sqlite-to-postgres.ts) against the empty database.
+ *   3. Start the application with DATABASE_URL configured.
  */
 export const MIGRATION_TABLE_SPECS: readonly TableSpec[] = [
   {

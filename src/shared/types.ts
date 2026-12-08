@@ -439,6 +439,22 @@ export function formatCricketStyle(style?: string | null): string {
   return map[upper] || clean;
 }
 
+export const MIN_PLAYER_RESERVE_PRICE_LAKHS = 30;
+
+export function computeMinSquadReserveLakhs(
+  currentSquadSize: number,
+  minSquadSize: number
+): {
+  remainingMinSlotsAfterBuy: number;
+  reserveLakhs: number;
+} {
+  const remainingMinSlotsAfterBuy = Math.max(0, minSquadSize - currentSquadSize - 1);
+  return {
+    remainingMinSlotsAfterBuy,
+    reserveLakhs: remainingMinSlotsAfterBuy * MIN_PLAYER_RESERVE_PRICE_LAKHS,
+  };
+}
+
 export function computeNextBidLakhs(
   currentBidLakhs: number,
   basePriceLakhs: number,

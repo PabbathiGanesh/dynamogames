@@ -17,7 +17,10 @@ import type {
   RoomStatus,
   SquadPlayerEntry,
 } from '../src/shared/types.ts';
-import { computeNextBidLakhs } from '../src/shared/types.ts';
+import {
+  computeMinSquadReserveLakhs,
+  computeNextBidLakhs,
+} from '../src/shared/types.ts';
 import {
   getAllFranchises,
   getAllPlayers,
@@ -836,6 +839,18 @@ export class AuctionEngine {
       };
     }
 
+    const { remainingMinSlotsAfterBuy, reserveLakhs } = computeMinSquadReserveLakhs(
+      franchise.squad.length,
+      room.rules.minSquadSize
+    );
+    const maxSpendableLakhs = Math.max(0, franchise.remainingPurseLakhs - reserveLakhs);
+    if (amountLakhs > maxSpendableLakhs) {
+      return {
+        ok: false,
+        error: `Minimum squad reserve required for ${franchise.code}: must keep ₹${(reserveLakhs / 100).toFixed(2)} Cr for ${remainingMinSlotsAfterBuy} remaining mandatory slot${remainingMinSlotsAfterBuy === 1 ? '' : 's'} (max bid: ₹${(maxSpendableLakhs / 100).toFixed(2)} Cr).`,
+      };
+    }
+
     lot.currentBidLakhs = amountLakhs;
     lot.highestBidderCode = franchiseCode;
     lot.highestBidderName = franchise.name;
@@ -1147,11 +1162,10 @@ export class AuctionEngine {
     if (franchise.squad.length >= room.rules.maxSquadSize) return 0;
     if (player.isOverseas && franchise.overseasCount >= room.rules.maxOverseas) return 0;
 
-    const remainingMinSlots = Math.max(
-      0,
-      room.rules.minSquadSize - franchise.squad.length - 1
+    const { reserveLakhs: reservedLakhs } = computeMinSquadReserveLakhs(
+      franchise.squad.length,
+      room.rules.minSquadSize
     );
-    const reservedLakhs = remainingMinSlots * 30;
     const spendablePurse = franchise.remainingPurseLakhs - reservedLakhs;
     if (spendablePurse < player.basePriceLakhs) return 0;
 

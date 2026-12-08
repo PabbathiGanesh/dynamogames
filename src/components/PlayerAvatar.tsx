@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { PlayerRole, ROLE_DEFAULT_IMAGES } from '../shared/types.ts';
 
 interface PlayerAvatarProps {
@@ -14,8 +14,18 @@ export function PlayerAvatar({
   role,
   className = 'w-full h-full',
 }: PlayerAvatarProps) {
-  const [failed, setFailed] = useState(false);
-  const src = !failed && imageUrl ? imageUrl : ROLE_DEFAULT_IMAGES[role];
+  const [primaryFailed, setPrimaryFailed] = useState(false);
+  const [fallbackFailed, setFallbackFailed] = useState(false);
+
+  useEffect(() => {
+    setPrimaryFailed(false);
+    setFallbackFailed(false);
+  }, [imageUrl, role]);
+
+  const roleFallbackSrc = ROLE_DEFAULT_IMAGES[role];
+  const hasDistinctPrimary = Boolean(imageUrl && imageUrl !== roleFallbackSrc);
+  const usingFallback = !hasDistinctPrimary || primaryFailed;
+  const src = usingFallback ? roleFallbackSrc : imageUrl!;
 
   const initials = name
     .split(' ')
@@ -24,13 +34,15 @@ export function PlayerAvatar({
     .map((p) => p[0]?.toUpperCase())
     .join('');
 
-  if (failed && src === ROLE_DEFAULT_IMAGES[role]) {
+  if (fallbackFailed) {
     return (
       <div
         className={`flex flex-col items-center justify-center bg-gradient-to-b from-[#172330] to-[#0D141C] text-[#D4AF37] ${className}`}
       >
-        <span className="font-display text-3xl font-bold tracking-wider">{initials}</span>
-        <span className="text-xs text-[#94A3B8] mt-1">{role}</span>
+        <span className="font-display text-2xl font-bold tracking-wider">{initials}</span>
+        <span className="text-[11px] text-[#94A3B8] mt-1 px-2 text-center truncate max-w-full">
+          {role}
+        </span>
       </div>
     );
   }
@@ -40,7 +52,13 @@ export function PlayerAvatar({
       src={src}
       alt={`${name} — ${role}`}
       referrerPolicy="no-referrer"
-      onError={() => setFailed(true)}
+      onError={() => {
+        if (!usingFallback) {
+          setPrimaryFailed(true);
+        } else {
+          setFallbackFailed(true);
+        }
+      }}
       className={`object-cover object-top ${className}`}
     />
   );

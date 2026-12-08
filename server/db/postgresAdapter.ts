@@ -240,7 +240,16 @@ class PostgresDatabaseAdapter implements DatabaseAdapter {
     if (this.initialized) return;
     const pool = this.getPool();
 
-    // Non-destructive schema bootstrap for the 8 core tables (active_rooms is deferred to Phase 2C)
+    // Non-destructive pure-DDL schema bootstrap for the 8 core tables
+    // (active_rooms is deferred to Phase 2C).
+    // Recommended fresh PostgreSQL initialization order:
+    //   1. Apply supabase/schema.sql to the empty PostgreSQL database.
+    //   2. Run scripts/migrate-sqlite-to-postgres.ts while all 8 tables are empty.
+    //   3. Start the application with DATABASE_URL configured.
+    // Note: init() intentionally does NOT insert default rows (such as auction_rules)
+    // so starting against an empty PostgreSQL database never conflicts with initial
+    // SQLite-to-PostgreSQL migration; getAuctionRules() falls back to DEFAULT_AUCTION_RULES
+    // until rows are migrated or saved via updateAuctionRules().
     await pool.query(`
       CREATE TABLE IF NOT EXISTS db_meta (
         key TEXT PRIMARY KEY,
@@ -280,8 +289,8 @@ class PostgresDatabaseAdapter implements DatabaseAdapter {
         bowling_style TEXT NOT NULL DEFAULT '',
         capped_status TEXT NOT NULL CHECK (capped_status IN ('Capped', 'Uncapped', 'Associate', 'Not Specified')),
         base_price_lakhs INTEGER NOT NULL CHECK (base_price_lakhs >= 0),
-        status TEXT NOT NULL CHECK (status IN ('AVAILABLE', 'RETAINED', 'WITHDRAWN')),
-        previous_franchise TEXT,
+        status TEXT NOT NULL CHECK (status IN ('AVAILABLE', 'RETAINED', 'WITHDRAWN', 'SOLD', 'UNSOLD')),
+        previous_franchise TEXT REFERENCES franchises(code) ON DELETE SET NULL,
         retained_franchise TEXT REFERENCES franchises(code) ON DELETE SET NULL,
         retained_price_lakhs INTEGER,
         auction_set TEXT NOT NULL DEFAULT 'General',
@@ -332,7 +341,7 @@ class PostgresDatabaseAdapter implements DatabaseAdapter {
         total_players_unsold INTEGER NOT NULL,
         total_spend_lakhs INTEGER NOT NULL,
         top_buy_player_name TEXT,
-        top_buy_franchise TEXT,
+        top_buy_franchise TEXT REFERENCES franchises(code) ON DELETE SET NULL,
         top_buy_price_lakhs INTEGER NOT NULL DEFAULT 0,
         payload_json JSONB NOT NULL
       );
@@ -340,7 +349,7 @@ class PostgresDatabaseAdapter implements DatabaseAdapter {
       CREATE TABLE IF NOT EXISTS completed_auction_squads (
         id BIGSERIAL PRIMARY KEY,
         auction_id TEXT NOT NULL REFERENCES completed_auctions(id) ON DELETE CASCADE,
-        franchise_code TEXT NOT NULL,
+        franchise_code TEXT NOT NULL REFERENCES franchises(code) ON DELETE RESTRICT,
         player_id TEXT NOT NULL,
         player_name TEXT NOT NULL,
         role TEXT NOT NULL,
@@ -355,32 +364,13 @@ class PostgresDatabaseAdapter implements DatabaseAdapter {
 
       CREATE INDEX IF NOT EXISTS idx_players_status_serial ON players(status, serial_number);
       CREATE INDEX IF NOT EXISTS idx_players_retained_franchise ON players(retained_franchise) WHERE status = 'RETAINED';
+      CREATE INDEX IF NOT EXISTS idx_players_data_source ON players(data_source);
       CREATE INDEX IF NOT EXISTS idx_completed_auctions_completed_at ON completed_auctions(completed_at DESC);
       CREATE INDEX IF NOT EXISTS idx_completed_auction_squads_auction_id ON completed_auction_squads(auction_id);
+      CREATE INDEX IF NOT EXISTS idx_completed_auction_squads_franchise ON completed_auction_squads(franchise_code);
       CREATE INDEX IF NOT EXISTS idx_guests_session_token_hash ON guests(session_token_hash);
       CREATE INDEX IF NOT EXISTS idx_guests_recovery_code_hash ON guests(recovery_code_hash);
     `);
-
-    // Ensure singleton default rules row exists without overwriting existing configuration
-    await pool.query(
-      `
-        INSERT INTO auction_rules (
-          id, max_squad_size, max_overseas, countdown_seconds, min_squad_size,
-          bid_increment_low_lakhs, bid_increment_mid_lakhs, bid_increment_high_lakhs, ai_decision_speed_ms
-        ) VALUES (1, $1, $2, $3, $4, $5, $6, $7, $8)
-        ON CONFLICT (id) DO NOTHING
-      `,
-      [
-        DEFAULT_AUCTION_RULES.maxSquadSize,
-        DEFAULT_AUCTION_RULES.maxOverseas,
-        DEFAULT_AUCTION_RULES.countdownSeconds,
-        DEFAULT_AUCTION_RULES.minSquadSize,
-        DEFAULT_AUCTION_RULES.bidIncrementLowLakhs,
-        DEFAULT_AUCTION_RULES.bidIncrementMidLakhs,
-        DEFAULT_AUCTION_RULES.bidIncrementHighLakhs,
-        DEFAULT_AUCTION_RULES.aiDecisionSpeedMs,
-      ]
-    );
 
     this.initialized = true;
   }

@@ -13,6 +13,11 @@
 --   3. Server-side access only: enables Row Level Security with no anon/authenticated
 --      policies and revokes client role privileges when Supabase roles exist.
 --   4. Does NOT include active_rooms (deferred to Phase 2C).
+--
+-- Recommended fresh PostgreSQL initialization order:
+--   Step 1: Apply this file (supabase/schema.sql) to the empty PostgreSQL database.
+--   Step 2: Run scripts/migrate-sqlite-to-postgres.ts against the empty database.
+--   Step 3: Start the application with DATABASE_URL configured.
 
 -- ================= 1. DATABASE METADATA =================
 CREATE TABLE IF NOT EXISTS public.db_meta (

@@ -16,6 +16,7 @@ import {
   X,
 } from 'lucide-react';
 import {
+  computeMinSquadReserveLakhs,
   formatCricketStyle,
   formatINR,
   formatINRDual,
@@ -121,7 +122,14 @@ export function LiveAuctionView({
     }
   }, [remainingSec, lot, room.status, muted]);
 
-  // Compute human bid eligibility
+  // Compute human bid eligibility (mirrors authoritative server minimum-squad reserve)
+  const myReserveInfo = myFranchise
+    ? computeMinSquadReserveLakhs(myFranchise.squad.length, room.rules.minSquadSize)
+    : { remainingMinSlotsAfterBuy: 0, reserveLakhs: 0 };
+  const myMaxSpendableLakhs = myFranchise
+    ? Math.max(0, myFranchise.remainingPurseLakhs - myReserveInfo.reserveLakhs)
+    : 0;
+
   let bidDisabledReason: string | null = null;
   if (!myFranchise) {
     bidDisabledReason = 'Spectator mode — no franchise assigned';
@@ -140,6 +148,8 @@ export function LiveAuctionView({
     bidDisabledReason = `Overseas cap reached (${room.rules.maxOverseas}/${room.rules.maxOverseas})`;
   } else if (lot.nextValidBidLakhs > myFranchise.remainingPurseLakhs) {
     bidDisabledReason = `Insufficient purse (${formatINR(myFranchise.remainingPurseLakhs)} left)`;
+  } else if (lot.nextValidBidLakhs > myMaxSpendableLakhs) {
+    bidDisabledReason = `Minimum squad reserve: keep ${formatINR(myReserveInfo.reserveLakhs)} for ${myReserveInfo.remainingMinSlotsAfterBuy} mandatory slot${myReserveInfo.remainingMinSlotsAfterBuy === 1 ? '' : 's'} (max bid ${formatINR(myMaxSpendableLakhs)})`;
   }
 
   const canBid = bidDisabledReason === null && lot !== null;
@@ -430,6 +440,7 @@ export function LiveAuctionView({
                 <div className="md:col-span-4">
                   <div className="relative aspect-[3/4] rounded-xl overflow-hidden border border-[#263445] bg-[#0A0F14]">
                     <PlayerAvatar
+                      key={lot.player.id}
                       name={lot.player.name}
                       imageUrl={lot.player.imageUrl}
                       role={lot.player.role}
@@ -690,7 +701,7 @@ export function LiveAuctionView({
 
                     {canBid &&
                       myFranchise &&
-                      lot.nextValidBidLakhs + 50 <= myFranchise.remainingPurseLakhs && (
+                      lot.nextValidBidLakhs + 50 <= myMaxSpendableLakhs && (
                         <button
                           type="button"
                           onClick={() => onPlaceBid(lot.nextValidBidLakhs + 50)}

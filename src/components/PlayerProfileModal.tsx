@@ -8,6 +8,7 @@ import {
   Player,
   SquadPlayerEntry,
 } from '../shared/types.ts';
+import { PlayerAvatar } from './PlayerAvatar.tsx';
 
 export interface PlayerProfileModalProps {
   player: Player | null;
@@ -122,16 +123,19 @@ export function PlayerProfileModal({
       aria-label={`${name} player profile`}
     >
       <div
-        className="bg-[#111922] border border-[#263445] rounded-xl max-w-lg w-full overflow-hidden"
+        className="bg-[#111922] border border-[#263445] rounded-xl max-w-lg w-full max-h-[90vh] flex flex-col overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="p-6 flex items-start gap-4 border-b border-[#1F2B38]">
-          <img
-            src={imageUrl}
-            alt={name}
-            referrerPolicy="no-referrer"
-            className="w-20 h-20 rounded-xl object-cover bg-[#0A0F14] border border-[#1F2B38] shrink-0"
-          />
+        <div className="p-6 flex items-start gap-4 border-b border-[#1F2B38] shrink-0">
+          <div className="w-20 h-20 rounded-xl overflow-hidden bg-[#0A0F14] border border-[#1F2B38] shrink-0">
+            <PlayerAvatar
+              key={`${player?.id ?? squadEntry?.playerId ?? name}-${imageUrl}`}
+              name={name}
+              imageUrl={imageUrl}
+              role={role}
+              className="w-full h-full"
+            />
+          </div>
           <div className="min-w-0 flex-1">
             <div className="flex items-start justify-between gap-2">
               <h3 className="font-display text-2xl font-bold text-white leading-tight">
@@ -164,7 +168,7 @@ export function PlayerProfileModal({
           </div>
         </div>
 
-        <div className="p-6 space-y-5">
+        <div className="p-6 space-y-5 overflow-y-auto">
           {/* Price Highlight Strip */}
           <div className="bg-[#0A0F14] border border-[#1F2B38] rounded-lg px-4 py-3 flex items-center justify-between gap-3">
             <span className="text-xs text-[#94A3B8]">{priceLabel}</span>

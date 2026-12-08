@@ -159,7 +159,7 @@ export function ResultsView({
           </div>
 
           {/* Section Tabs */}
-          <div className="flex items-center gap-1 p-1 bg-[#111922] border border-[#1F2B38] rounded-lg w-fit">
+          <div className="flex items-center gap-1 p-1 bg-[#111922] border border-[#1F2B38] rounded-lg w-fit max-w-full overflow-x-auto">
             {(
               [
                 { id: 'squads', label: 'Franchise Squads (10)' },

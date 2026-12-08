@@ -10,6 +10,8 @@ import type {
   CappedStatus,
   DataMode,
   FranchiseCode,
+  PlayerAuctionStatus,
+  PlayerDataSource,
   PlayerRole,
   RoomState,
 } from './src/shared/types.ts';
@@ -60,10 +62,12 @@ import {
   clearAdminSessionCookie,
   extractAdminCookie,
   getClientIp,
+  getUpgradeClientIp,
   isAllowedWebSocketOrigin,
   isHttpsRequest,
   recordAdminLoginFailure,
   setAdminSessionCookie,
+  stopSecurityCleanup,
   verifySameOriginOrHeader,
 } from './server/security.ts';
 
@@ -339,9 +343,7 @@ httpServer.on('upgrade', (req, socket, head) => {
 
   if (!isAllowedWebSocketOrigin(req)) {
     logServerEvent('WARN', 'ws_origin_rejected', {
-      ip: String(req.headers['x-forwarded-for'] || req.socket.remoteAddress || 'unknown')
-        .split(',')[0]
-        .trim(),
+      ip: getUpgradeClientIp(req),
       details: 'Rejected WebSocket upgrade due to missing or unauthorized Origin header.',
     });
     socket.write(
@@ -422,13 +424,20 @@ wss.on('connection', (ws, req) => {
         }
         const state = auctionEngine.getRoomState(roomCode);
         if (!state) {
-          ws.send(JSON.stringify({ type: 'error', error: 'Room not found.' }));
+          ws.send(
+            JSON.stringify({
+              type: 'error',
+              code: 'ROOM_NOT_FOUND',
+              error: 'Room not found.',
+            })
+          );
           return;
         }
         if (!auctionEngine.isParticipant(roomCode, guest.guestId)) {
           ws.send(
             JSON.stringify({
               type: 'error',
+              code: 'ROOM_ACCESS_DENIED',
               error: 'Join the room with its room code before subscribing.',
             })
           );
@@ -1057,10 +1066,100 @@ app.post(
       res.status(400).json({ error: 'Player name and valid role are required.' });
       return;
     }
+
     const validCapped: CappedStatus[] = ['Capped', 'Uncapped', 'Associate', 'Not Specified'];
     const cappedStatus: CappedStatus = validCapped.includes(body.cappedStatus)
       ? body.cappedStatus
       : 'Capped';
+
+    const validStatuses: PlayerAuctionStatus[] = [
+      'AVAILABLE',
+      'RETAINED',
+      'WITHDRAWN',
+      'SOLD',
+      'UNSOLD',
+    ];
+    let status: PlayerAuctionStatus = 'AVAILABLE';
+    if (body.status !== undefined && body.status !== null && body.status !== '') {
+      if (
+        typeof body.status !== 'string' ||
+        !validStatuses.includes(body.status as PlayerAuctionStatus)
+      ) {
+        res.status(400).json({
+          error: `Invalid player status. Must be one of: ${validStatuses.join(', ')}.`,
+        });
+        return;
+      }
+      status = body.status as PlayerAuctionStatus;
+    }
+
+    const validDataSources: PlayerDataSource[] = [
+      'OFFICIAL_PDF',
+      'OFFICIAL_RETENTION_CSV',
+      'CUSTOM_WITHDRAWN',
+      'SIMULATOR_SAMPLE',
+      'CSV_IMPORT',
+      'ADMIN_CUSTOM',
+    ];
+    let dataSource: PlayerDataSource = 'ADMIN_CUSTOM';
+    if (body.dataSource !== undefined && body.dataSource !== null && body.dataSource !== '') {
+      if (
+        typeof body.dataSource !== 'string' ||
+        !validDataSources.includes(body.dataSource as PlayerDataSource)
+      ) {
+        res.status(400).json({
+          error: `Invalid player dataSource. Must be one of: ${validDataSources.join(', ')}.`,
+        });
+        return;
+      }
+      dataSource = body.dataSource as PlayerDataSource;
+    }
+
+    const validFranchises: FranchiseCode[] = [
+      'CSK',
+      'DC',
+      'GT',
+      'KKR',
+      'LSG',
+      'MI',
+      'PBKS',
+      'RCB',
+      'RR',
+      'SRH',
+    ];
+    let previousFranchise: FranchiseCode | null = null;
+    if (
+      body.previousFranchise !== undefined &&
+      body.previousFranchise !== null &&
+      body.previousFranchise !== ''
+    ) {
+      const code = String(body.previousFranchise).trim().toUpperCase() as FranchiseCode;
+      if (!validFranchises.includes(code)) {
+        res.status(400).json({ error: 'Invalid previousFranchise code.' });
+        return;
+      }
+      previousFranchise = code;
+    }
+
+    let retainedFranchise: FranchiseCode | null = null;
+    if (
+      body.retainedFranchise !== undefined &&
+      body.retainedFranchise !== null &&
+      body.retainedFranchise !== ''
+    ) {
+      const code = String(body.retainedFranchise).trim().toUpperCase() as FranchiseCode;
+      if (!validFranchises.includes(code)) {
+        res.status(400).json({ error: 'Invalid retainedFranchise code.' });
+        return;
+      }
+      retainedFranchise = code;
+    }
+
+    const basePriceLakhs = Number(body.basePriceLakhs ?? 30);
+    if (!Number.isFinite(basePriceLakhs) || basePriceLakhs < 0) {
+      res.status(400).json({ error: 'basePriceLakhs must be a non-negative number.' });
+      return;
+    }
 
     const player = await upsertPlayer({
       id: body.id ? String(body.id) : undefined,
@@ -1072,10 +1171,10 @@ app.post(
       battingStyle: body.battingStyle ? String(body.battingStyle) : 'RHB',
       bowlingStyle: body.bowlingStyle !== undefined ? String(body.bowlingStyle) : '',
       cappedStatus,
-      basePriceLakhs: Number(body.basePriceLakhs ?? 30),
-      status: body.status || 'AVAILABLE',
-      previousFranchise: body.previousFranchise || null,
-      retainedFranchise: body.retainedFranchise || null,
+      basePriceLakhs,
+      status,
+      previousFranchise,
+      retainedFranchise,
       retainedPriceLakhs: body.retainedPriceLakhs ? Number(body.retainedPriceLakhs) : null,
       serialNumber:
         body.serialNumber != null && body.serialNumber !== '' ? Number(body.serialNumber) : null,
@@ -1092,7 +1191,7 @@ app.post(
       fieldingRating: Number(body.fieldingRating ?? 78),
       imageUrl: body.imageUrl ? String(body.imageUrl) : undefined,
       notes: body.notes ? String(body.notes) : '',
-      dataSource: body.dataSource || 'ADMIN_CUSTOM',
+      dataSource,
     });
     await auctionEngine.refreshLobbyRoomsPool();
     res.json({ player });
@@ -1224,6 +1323,11 @@ app.delete(
   })
 );
 
+// ================= UNKNOWN API ROUTES (404 JSON) =================
+app.all(['/api', '/api/*'], (_req, res) => {
+  res.status(404).json({ error: 'API route not found.' });
+});
+
 // ================= GLOBAL EXPRESS ERROR HANDLER =================
 app.use((err: unknown, req: Request, res: Response, _next: NextFunction) => {
   const errObj = err as { status?: number; statusCode?: number; type?: string; name?: string; message?: string };
@@ -1301,6 +1405,7 @@ async function gracefulShutdown(signal: 'SIGTERM' | 'SIGINT') {
   try {
     clearInterval(wsHeartbeatInterval);
     clearInterval(adminSessionCleanup);
+    stopSecurityCleanup();
     auctionEngine.shutdown();
 
     for (const client of Array.from(clients)) {

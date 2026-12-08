@@ -12,19 +12,75 @@ interface FailureTracker {
   lockedUntil: number;
 }
 
+interface RateBucketEntry {
+  timestamps: number[];
+  windowMs: number;
+  expiresAt: number;
+}
+
 const adminLoginFailures = new Map<string, FailureTracker>();
-const genericRateBuckets = new Map<string, number[]>();
+const genericRateBuckets = new Map<string, RateBucketEntry>();
 
 const ADMIN_MAX_FAILURES = 5;
 const ADMIN_WINDOW_MS = 15 * 60 * 1000; // 15 minutes
 const ADMIN_LOCKOUT_MS = 15 * 60 * 1000; // 15 minutes temporary lockout
+const RATE_LIMIT_CLEANUP_INTERVAL_MS = 10 * 60 * 1000; // 10 minutes
+
+function normalizeIp(raw: string | undefined): string {
+  const cleaned = (raw || '').trim();
+  if (!cleaned) return 'unknown';
+  return cleaned.startsWith('::ffff:') ? cleaned.slice(7) : cleaned;
+}
 
 export function getClientIp(req: Request): string {
-  const forwarded = req.headers['x-forwarded-for'];
-  if (typeof forwarded === 'string' && forwarded.trim().length > 0) {
-    return forwarded.split(',')[0].trim();
+  // Rely on Express's proxy-trusted req.ip (configured via app.set('trust proxy', 1))
+  // rather than manually trusting the client-spoofable leftmost X-Forwarded-For entry.
+  return normalizeIp(req.ip || req.socket.remoteAddress);
+}
+
+export function getUpgradeClientIp(req: IncomingMessage): string {
+  // For raw HTTP upgrade requests outside Express routing, use the socket remote address
+  // directly rather than trusting client-controlled X-Forwarded-For headers.
+  return normalizeIp(req.socket.remoteAddress);
+}
+
+export function pruneRateLimitMaps(now = Date.now()): {
+  removedLockouts: number;
+  removedBuckets: number;
+} {
+  let removedLockouts = 0;
+  for (const [ip, tracker] of adminLoginFailures.entries()) {
+    tracker.attempts = tracker.attempts.filter((ts) => now - ts < ADMIN_WINDOW_MS);
+    if (tracker.lockedUntil <= now && tracker.attempts.length === 0) {
+      adminLoginFailures.delete(ip);
+      removedLockouts += 1;
+    }
   }
-  return req.ip || req.socket.remoteAddress || 'unknown';
+
+  let removedBuckets = 0;
+  for (const [key, entry] of genericRateBuckets.entries()) {
+    if (entry.expiresAt <= now) {
+      genericRateBuckets.delete(key);
+      removedBuckets += 1;
+      continue;
+    }
+    entry.timestamps = entry.timestamps.filter((ts) => now - ts < entry.windowMs);
+    if (entry.timestamps.length === 0) {
+      genericRateBuckets.delete(key);
+      removedBuckets += 1;
+    }
+  }
+
+  return { removedLockouts, removedBuckets };
+}
+
+const rateLimitCleanupTimer = setInterval(() => {
+  pruneRateLimitMaps();
+}, RATE_LIMIT_CLEANUP_INTERVAL_MS);
+rateLimitCleanupTimer.unref();
+
+export function stopSecurityCleanup(): void {
+  clearInterval(rateLimitCleanupTimer);
 }
 
 export function checkAdminLoginLockout(ip: string): {
@@ -98,15 +154,24 @@ export function checkSlidingRateLimit(
   windowMs: number
 ): { allowed: boolean; retryAfterSeconds: number } {
   const now = Date.now();
-  const list = (genericRateBuckets.get(bucketKey) || []).filter((ts) => now - ts < windowMs);
+  const existing = genericRateBuckets.get(bucketKey);
+  const list = (existing?.timestamps || []).filter((ts) => now - ts < windowMs);
   if (list.length >= maxRequests) {
     const oldest = list[0];
     const retryAfterSeconds = Math.max(1, Math.ceil((windowMs - (now - oldest)) / 1000));
-    genericRateBuckets.set(bucketKey, list);
+    genericRateBuckets.set(bucketKey, {
+      timestamps: list,
+      windowMs,
+      expiresAt: list[list.length - 1] + windowMs,
+    });
     return { allowed: false, retryAfterSeconds };
   }
   list.push(now);
-  genericRateBuckets.set(bucketKey, list);
+  genericRateBuckets.set(bucketKey, {
+    timestamps: list,
+    windowMs,
+    expiresAt: now + windowMs,
+  });
   return { allowed: true, retryAfterSeconds: 0 };
 }
 

@@ -676,7 +676,7 @@ export function HomeView({
             </h2>
             <p className="text-sm text-[#94A3B8] mt-1.5">
               Click any franchise to open its full squad dashboard, retained roster, role balance,
-              and live auction purchases. PBKS holds 18 retained players and ₹25.60 Cr purse with
+              and live auction purchases. PBKS holds 18 retained players and ₹17.60 Cr purse with
               Marco Jansen marked withdrawn.
             </p>
           </div>

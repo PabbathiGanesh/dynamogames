@@ -1143,7 +1143,7 @@ export function AdminDashboardView({
               rows={3}
               value={purseCsvText}
               onChange={(e) => setPurseCsvText(e.target.value)}
-              placeholder="franchise,purse_cr,notes&#10;PBKS,25.60,Updated official IPL 2027 purse&#10;CSK,55.00,Updated official IPL 2027 purse"
+              placeholder="franchise,purse_cr,notes&#10;PBKS,17.60,Updated official IPL 2027 purse&#10;CSK,55.00,Updated official IPL 2027 purse"
               className="w-full font-mono text-xs bg-[#0A0F14] border border-[#263445] rounded-lg p-3 text-white placeholder-[#64748B]"
             />
 
