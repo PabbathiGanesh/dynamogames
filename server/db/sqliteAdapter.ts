@@ -417,11 +417,11 @@ class SqliteDatabaseAdapter implements DatabaseAdapter {
     const pbksSeed = INITIAL_FRANCHISES.find((f) => f.code === 'PBKS');
     const pbksNotes =
       pbksSeed?.notes ??
-      'Configured at ₹17.60 Cr. Marco Jansen is marked WITHDRAWN; his previous ₹7.00 Cr salary is already reflected in this purse.';
+      'Official IPL purse ₹18.60 Cr (iplt20.com, 10-12-2026). Marco Jansen WITHDRAWN.';
 
     const tx = db.transaction(() => {
       if (meta?.value === 'ipl2027_purses_v1') {
-        // Targeted PBKS-only correction (2560 -> 1760 lakhs / ₹17.60 Cr); leave the other 9 franchises untouched
+        // Targeted PBKS-only purse sync (1860 lakhs / ₹18.60 Cr); leave the other 9 franchises untouched
         db.prepare(`
           UPDATE franchises
           SET initial_purse_lakhs = ?, official_purse_lakhs = ?, notes = ?

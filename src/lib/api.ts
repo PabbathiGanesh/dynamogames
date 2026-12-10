@@ -194,6 +194,18 @@ export const api = {
       { method: 'POST', body: JSON.stringify({ amountLakhs }) }
     );
   },
+  updateRoomSettings(code: string, payload: { allowSkip: boolean }) {
+    return request<{ room: RoomState }>(
+      `/api/rooms/${encodeURIComponent(code)}/settings`,
+      { method: 'POST', body: JSON.stringify(payload) }
+    );
+  },
+  skipLot(code: string, playerId?: string, lotNumber?: number) {
+    return request<{ room: RoomState }>(
+      `/api/rooms/${encodeURIComponent(code)}/skip`,
+      { method: 'POST', body: JSON.stringify({ playerId, lotNumber }) }
+    );
+  },
   leaveRoom(code: string) {
     return request<{ ok: boolean }>(
       `/api/rooms/${encodeURIComponent(code)}/leave`,

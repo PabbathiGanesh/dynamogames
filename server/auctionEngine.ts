@@ -34,6 +34,7 @@ interface InternalRoom {
   name: string;
   mode: 'SOLO' | 'MULTIPLAYER';
   dataMode: DataMode;
+  allowSkip: boolean;
   status: RoomStatus;
   hostGuestId: string;
   createdAt: string;
@@ -226,6 +227,7 @@ export class AuctionEngine {
       name: (params.name?.trim() || `${params.hostUsername}'s IPL 2027 Room`).slice(0, 48),
       mode: params.mode,
       dataMode,
+      allowSkip: true,
       status: 'LOBBY',
       hostGuestId: params.hostGuestId,
       createdAt: now,
@@ -491,6 +493,32 @@ export class AuctionEngine {
     return { ok: true, room: serialized };
   }
 
+  public setAllowSkip(
+    rawCode: string,
+    guestId: string,
+    allowSkip: boolean
+  ): { ok: true; room: RoomState } | { ok: false; error: string } {
+    const code = rawCode.trim().toUpperCase();
+    const room = this.rooms.get(code);
+    if (!room) return { ok: false, error: 'Room not found.' };
+    if (room.hostGuestId !== guestId) {
+      return { ok: false, error: 'Only the room host can change room settings.' };
+    }
+    if (room.status !== 'LOBBY') {
+      return {
+        ok: false,
+        error: 'Allow Skip can only be changed in the lobby before the auction starts.',
+      };
+    }
+
+    room.allowSkip = Boolean(allowSkip);
+    room.lastEventMessage = `Host ${room.allowSkip ? 'enabled' : 'disabled'} Skip (Not Interested) for this room.`;
+
+    const serialized = this.serializeRoom(room);
+    this.broadcast(code, serialized);
+    return { ok: true, room: serialized };
+  }
+
   public async startAuction(
     rawCode: string,
     guestId: string
@@ -610,7 +638,7 @@ export class AuctionEngine {
     const lot = room.activeLot;
     const now = Date.now();
 
-    if (lot.phase === 'BIDDING') {
+    if (lot.phase === 'BIDDING' || lot.phase === 'AI_RESOLVING') {
       if (lot.highestBidderCode) {
         // Settle the active winning bid cleanly before moving on
         this.settleLot(room, now, false);
@@ -759,6 +787,81 @@ export class AuctionEngine {
     );
   }
 
+  public skipActiveLot(
+    rawCode: string,
+    guestId: string,
+    expectedPlayerId?: string,
+    expectedLotNumber?: number
+  ): { ok: true; room: RoomState } | { ok: false; error: string; ignored?: boolean } {
+    const code = rawCode.trim().toUpperCase();
+    const room = this.rooms.get(code);
+    if (!room) return { ok: false, error: 'Room not found.' };
+    if (!room.allowSkip) {
+      return { ok: false, error: 'Skip is disabled by the room host.' };
+    }
+    if (room.status !== 'LIVE' || !room.activeLot || room.completing) {
+      return { ok: false, error: 'Auction is not currently accepting skips.' };
+    }
+
+    const participant = room.participants.get(guestId);
+    if (!participant || !participant.franchiseCode) {
+      return { ok: false, error: 'You do not manage a franchise in this room.' };
+    }
+
+    const lot = room.activeLot;
+    if (
+      (expectedPlayerId && expectedPlayerId !== lot.player.id) ||
+      (expectedLotNumber !== undefined && expectedLotNumber !== lot.lotNumber)
+    ) {
+      return { ok: false, ignored: true, error: 'Skipped lot is no longer active.' };
+    }
+
+    if (lot.phase !== 'BIDDING') {
+      return { ok: false, ignored: true, error: 'Bidding has already closed for this player.' };
+    }
+
+    const franchiseCode = participant.franchiseCode;
+    const franchise = room.franchises[franchiseCode];
+    if (!franchise) return { ok: false, error: 'Franchise not found.' };
+
+    if (lot.highestBidderCode === franchiseCode) {
+      return {
+        ok: false,
+        error: 'You currently hold the highest bid and cannot skip this lot.',
+      };
+    }
+
+    // Idempotent if already skipped on this lot
+    if (lot.skippedFranchiseCodes.includes(franchiseCode)) {
+      return { ok: true, room: this.serializeRoom(room) };
+    }
+
+    const now = Date.now();
+    lot.skippedFranchiseCodes.push(franchiseCode);
+
+    const skipEntry: BidEntry = {
+      id: `skip_${crypto.randomUUID().slice(0, 10)}`,
+      playerId: lot.player.id,
+      playerName: lot.player.name,
+      franchiseCode,
+      franchiseName: franchise.name,
+      amountLakhs: 0,
+      placedBy: participant.username,
+      isAi: false,
+      entryType: 'SKIP',
+      timestamp: new Date(now).toISOString(),
+    };
+    room.bidHistory.unshift(skipEntry);
+    room.lastEventMessage = `${franchise.code} skipped ${lot.player.name}.`;
+
+    const handled = this.checkAndHandleSkipResolution(room, now);
+    const serialized = this.serializeRoom(room);
+    if (!handled) {
+      this.broadcast(code, serialized);
+    }
+    return { ok: true, room: serialized };
+  }
+
   private executeAtomicBid(
     room: InternalRoom,
     franchiseCode: FranchiseCode,
@@ -787,6 +890,10 @@ export class AuctionEngine {
 
     const franchise = room.franchises[franchiseCode];
     if (!franchise) return { ok: false, error: 'Franchise not found.' };
+
+    if (!isAi && lot.skippedFranchiseCodes.includes(franchiseCode)) {
+      return { ok: false, error: 'You skipped this player and cannot bid on this lot.' };
+    }
 
     if (lot.highestBidderCode === franchiseCode) {
       return { ok: false, error: 'Your franchise already holds the highest bid.' };
@@ -866,6 +973,7 @@ export class AuctionEngine {
       amountLakhs,
       placedBy,
       isAi,
+      entryType: 'BID',
       timestamp: new Date(now).toISOString(),
     };
 
@@ -877,7 +985,14 @@ export class AuctionEngine {
 
     const serialized = this.serializeRoom(room);
     this.broadcast(room.code, serialized);
-    return { ok: true, room: serialized };
+
+    // When Allow Skip is ON and a human just became the leader with zero remaining eligible human challengers,
+    // immediately ask AI if it wants to counter-bid (1 counter-bid + normal 10s countdown) or settle immediately.
+    if (!isAi && room.allowSkip) {
+      this.checkAndHandleSkipResolution(room, now);
+    }
+
+    return { ok: true, room: this.serializeRoom(room) };
   }
 
   public handleGuestConnectionChange(rawCode: string, guestId: string, connected: boolean) {
@@ -906,7 +1021,14 @@ export class AuctionEngine {
       }
     }
 
-    this.broadcast(code, this.serializeRoom(room));
+    let handledSkip = false;
+    if (!connected && room.allowSkip) {
+      handledSkip = this.checkAndHandleSkipResolution(room, Date.now());
+    }
+
+    if (!handledSkip) {
+      this.broadcast(code, this.serializeRoom(room));
+    }
   }
 
   public leaveRoom(rawCode: string, guestId: string) {
@@ -939,7 +1061,13 @@ export class AuctionEngine {
       return;
     }
 
-    this.broadcast(code, this.serializeRoom(room));
+    let handledSkip = false;
+    if (room.allowSkip && room.participants.size > 0) {
+      handledSkip = this.checkAndHandleSkipResolution(room, Date.now());
+    }
+    if (!handledSkip) {
+      this.broadcast(code, this.serializeRoom(room));
+    }
   }
 
   private reassignHostIfNeeded(room: InternalRoom) {
@@ -1010,6 +1138,8 @@ export class AuctionEngine {
       phaseEndsAt: 0,
       bidsOnLot: [],
       nextValidBidLakhs: player.basePriceLakhs,
+      skippedFranchiseCodes: [],
+      fastResolved: false,
     };
   }
 
@@ -1208,35 +1338,192 @@ export class AuctionEngine {
     return Math.min(spendablePurse, singlePlayerCap, maxBid);
   }
 
-  private runAiTurn(room: InternalRoom, now: number) {
-    const lot = room.activeLot;
-    if (!lot || lot.phase !== 'BIDDING') return;
-    if (now < room.aiNextCheckAt) return;
-    if (lot.countdownEndsAt - now < 650) return;
+  private canFranchiseLegallyBidOnLot(
+    room: InternalRoom,
+    franchise: FranchiseRoomState,
+    lot: ActiveLot
+  ): boolean {
+    if (franchise.squad.length >= room.rules.maxSquadSize) return false;
+    if (lot.player.isOverseas && franchise.overseasCount >= room.rules.maxOverseas) return false;
+    const nextBid = lot.nextValidBidLakhs;
+    if (nextBid > franchise.remainingPurseLakhs) return false;
+    const { reserveLakhs } = computeMinSquadReserveLakhs(
+      franchise.squad.length,
+      room.rules.minSquadSize
+    );
+    const maxSpendable = Math.max(0, franchise.remainingPurseLakhs - reserveLakhs);
+    return nextBid <= maxSpendable;
+  }
 
+  private getRemainingHumanChallengers(room: InternalRoom, lot: ActiveLot): RoomParticipant[] {
+    const challengers: RoomParticipant[] = [];
+    for (const p of room.participants.values()) {
+      if (!p.franchiseCode) continue;
+      if (!p.connected) continue; // Disconnected humans count as skipped for this lot
+      if (p.franchiseCode === lot.highestBidderCode) continue; // Current leader does not need to skip
+      if (lot.skippedFranchiseCodes.includes(p.franchiseCode)) continue;
+      const f = room.franchises[p.franchiseCode];
+      if (!f || !this.canFranchiseLegallyBidOnLot(room, f, lot)) continue;
+      challengers.push(p);
+    }
+    return challengers;
+  }
+
+  private findBestAiCandidateForNextBid(
+    room: InternalRoom,
+    lot: ActiveLot
+  ): { code: FranchiseCode; maxBid: number } | null {
     const nextBid = lot.nextValidBidLakhs;
     const candidates: Array<{ code: FranchiseCode; maxBid: number }> = [];
 
     for (const f of Object.values(room.franchises)) {
       if (f.managedBy !== 'AI') continue;
       if (lot.highestBidderCode === f.code) continue;
+      if (!this.canFranchiseLegallyBidOnLot(room, f, lot)) continue;
       const maxBid = this.evaluateAiMaxBid(room, f, lot.player);
       if (maxBid >= nextBid && nextBid <= f.remainingPurseLakhs) {
         candidates.push({ code: f.code, maxBid });
       }
     }
 
-    if (candidates.length === 0) {
+    if (candidates.length === 0) return null;
+    candidates.sort((a, b) => b.maxBid - a.maxBid);
+    const poolTop = candidates.slice(0, Math.min(3, candidates.length));
+    return poolTop[crypto.randomInt(0, poolTop.length)];
+  }
+
+  private checkAndHandleSkipResolution(room: InternalRoom, now: number): boolean {
+    if (!room.allowSkip || room.status !== 'LIVE' || !room.activeLot || room.completing) {
+      return false;
+    }
+    const lot = room.activeLot;
+    if (lot.phase !== 'BIDDING') return false;
+
+    const remainingChallengers = this.getRemainingHumanChallengers(room, lot);
+    if (remainingChallengers.length > 0) {
+      return false;
+    }
+
+    // Check if an unskipped connected human currently holds the highest bid
+    const leaderCode = lot.highestBidderCode;
+    const leaderFranchise = leaderCode ? room.franchises[leaderCode] : null;
+    const leaderParticipant =
+      leaderFranchise?.managedBy === 'HUMAN' && leaderFranchise.managerGuestId
+        ? room.participants.get(leaderFranchise.managerGuestId)
+        : null;
+    const humanLeaderActive =
+      Boolean(leaderParticipant) &&
+      Boolean(leaderParticipant!.connected) &&
+      leaderCode !== null &&
+      !lot.skippedFranchiseCodes.includes(leaderCode);
+
+    if (humanLeaderActive) {
+      // Give AI an instant decision: if an AI wants to outbid the human leader, place 1 immediate counter-bid
+      // and run the normal 10s countdown so the human leader can counter-bid or Skip.
+      const aiCandidate = this.findBestAiCandidateForNextBid(room, lot);
+      if (aiCandidate) {
+        const aiFranchise = room.franchises[aiCandidate.code];
+        this.executeAtomicBid(room, aiFranchise.code, aiFranchise.managerName, true, lot.nextValidBidLakhs);
+        return true;
+      }
+
+      // No AI wants to bid higher and no human challenger remains -> settle to human leader without 10s wait
+      lot.phase = 'AI_RESOLVING';
+      lot.phaseEndsAt = now + 350;
+      lot.fastResolved = true;
+      room.lastEventMessage = 'All players skipped — AI deciding...';
+      this.broadcast(room.code, this.serializeRoom(room));
+      return true;
+    }
+
+    // All humans have skipped (or cannot bid / disconnected) and no active human is leading -> fast AI resolution
+    lot.phase = 'AI_RESOLVING';
+    lot.phaseEndsAt = now + 450;
+    lot.fastResolved = true;
+    room.lastEventMessage = 'All players skipped — AI deciding...';
+    this.broadcast(room.code, this.serializeRoom(room));
+    return true;
+  }
+
+  private resolveLotWithFastAi(room: InternalRoom, now: number) {
+    const lot = room.activeLot;
+    if (!lot || lot.phase !== 'AI_RESOLVING') return;
+
+    const player = lot.player;
+    const fastAiTeams: FranchiseCode[] = [];
+    const maxFastRounds = 200;
+
+    for (let round = 0; round < maxFastRounds; round++) {
+      const candidate = this.findBestAiCandidateForNextBid(room, lot);
+      if (!candidate) break;
+
+      const f = room.franchises[candidate.code];
+      const amountLakhs = lot.nextValidBidLakhs;
+
+      // Double-check every hard auction invariant before applying fast AI bid
+      if (
+        !f ||
+        f.managedBy !== 'AI' ||
+        lot.highestBidderCode === f.code ||
+        !this.canFranchiseLegallyBidOnLot(room, f, lot)
+      ) {
+        break;
+      }
+
+      lot.currentBidLakhs = amountLakhs;
+      lot.highestBidderCode = f.code;
+      lot.highestBidderName = f.name;
+      lot.nextValidBidLakhs = computeNextBidLakhs(amountLakhs, player.basePriceLakhs, true, room.rules);
+
+      const entry: BidEntry = {
+        id: `bid_${crypto.randomUUID().slice(0, 10)}`,
+        playerId: player.id,
+        playerName: player.name,
+        franchiseCode: f.code,
+        franchiseName: f.name,
+        amountLakhs,
+        placedBy: f.managerName,
+        isAi: true,
+        entryType: 'BID',
+        timestamp: new Date(now + round).toISOString(),
+      };
+      lot.bidsOnLot.unshift(entry);
+      room.bidHistory.unshift(entry);
+
+      if (!fastAiTeams.includes(f.code)) {
+        fastAiTeams.push(f.code);
+      }
+    }
+
+    // Settle via the exact same authoritative purse/squad/overseas commit logic
+    this.settleLot(room, now, false);
+
+    const settledLot = room.activeLot;
+    if (settledLot && settledLot.phase === 'SOLD_REVEAL' && settledLot.highestBidderCode) {
+      if (fastAiTeams.length > 0) {
+        room.lastEventMessage = `AI bidding: ${fastAiTeams.join(', ')} — ${settledLot.highestBidderCode} won ${player.name} at ₹${(settledLot.currentBidLakhs / 100).toFixed(2)} Cr.`;
+      }
+    } else if (settledLot && settledLot.phase === 'UNSOLD_REVEAL') {
+      room.lastEventMessage = `All players skipped — no AI bids, ${player.name} goes UNSOLD.`;
+    }
+
+    this.broadcast(room.code, this.serializeRoom(room));
+  }
+
+  private runAiTurn(room: InternalRoom, now: number) {
+    const lot = room.activeLot;
+    if (!lot || lot.phase !== 'BIDDING') return;
+    if (now < room.aiNextCheckAt) return;
+    if (lot.countdownEndsAt - now < 650) return;
+
+    const chosen = this.findBestAiCandidateForNextBid(room, lot);
+    if (!chosen) {
       room.aiNextCheckAt = lot.countdownEndsAt + 1000;
       return;
     }
 
-    candidates.sort((a, b) => b.maxBid - a.maxBid);
-    const poolTop = candidates.slice(0, Math.min(3, candidates.length));
-    const chosen = poolTop[crypto.randomInt(0, poolTop.length)];
     const f = room.franchises[chosen.code];
-
-    this.executeAtomicBid(room, f.code, f.managerName, true, nextBid);
+    this.executeAtomicBid(room, f.code, f.managerName, true, lot.nextValidBidLakhs);
   }
 
   private tick() {
@@ -1250,6 +1537,10 @@ export class AuctionEngine {
           this.settleLot(room, now, true);
         } else {
           this.runAiTurn(room, now);
+        }
+      } else if (lot.phase === 'AI_RESOLVING') {
+        if (now >= lot.phaseEndsAt) {
+          this.resolveLotWithFastAi(room, now);
         }
       } else if (lot.phase === 'SOLD_REVEAL' || lot.phase === 'UNSOLD_REVEAL') {
         if (now >= lot.phaseEndsAt) {
@@ -1421,6 +1712,7 @@ export class AuctionEngine {
       name: room.name,
       mode: room.mode,
       dataMode: room.dataMode,
+      allowSkip: room.allowSkip,
       status: room.status,
       hostGuestId: room.hostGuestId,
       createdAt: room.createdAt,

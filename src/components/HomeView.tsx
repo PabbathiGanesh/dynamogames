@@ -23,6 +23,8 @@ import {
   HERO_STADIUM_IMAGE,
   RoomState,
 } from '../shared/types.ts';
+import { unlockAuctioneerAudio } from '../lib/auctioneerVoice.ts';
+import { unlockAudioContext } from '../lib/sound.ts';
 import { FranchiseCrest } from './FranchiseCrest.tsx';
 
 interface HomeViewProps {
@@ -127,6 +129,9 @@ export function HomeView({
   };
 
   const handleStartSolo = async () => {
+    // Unlock mobile audio/speech on direct tap (voice activates when Start Auction is tapped in lobby)
+    unlockAudioContext();
+    unlockAuctioneerAudio({ activateVoice: false });
     setError(null);
     setLoading('solo');
     try {
@@ -145,6 +150,8 @@ export function HomeView({
 
   const handleCreateMultiplayer = async (e: React.FormEvent) => {
     e.preventDefault();
+    unlockAudioContext();
+    unlockAuctioneerAudio({ activateVoice: false });
     setError(null);
     setLoading('multi');
     try {
@@ -163,6 +170,9 @@ export function HomeView({
       setError('Enter a 6-character room code to join.');
       return;
     }
+    // Unlock mobile audio/speech inside Join Room gesture without auto-speaking on join
+    unlockAudioContext();
+    unlockAuctioneerAudio({ activateVoice: false });
     setLoading('join');
     try {
       await onJoinRoom(joinCode.trim().toUpperCase());
@@ -676,7 +686,7 @@ export function HomeView({
             </h2>
             <p className="text-sm text-[#94A3B8] mt-1.5">
               Click any franchise to open its full squad dashboard, retained roster, role balance,
-              and live auction purchases. PBKS holds 18 retained players and ₹17.60 Cr purse with
+              and live auction purchases. PBKS holds 18 retained players and ₹18.60 Cr purse with
               Marco Jansen marked withdrawn.
             </p>
           </div>

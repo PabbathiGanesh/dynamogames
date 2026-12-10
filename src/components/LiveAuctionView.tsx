@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   CheckCircle2,
   ChevronLeft,
@@ -9,8 +9,7 @@ import {
   LogOut,
   Pause,
   Play,
-  Volume2,
-  VolumeX,
+  SkipForward,
   Wifi,
   WifiOff,
   X,
@@ -26,7 +25,8 @@ import {
   GuestSession,
   RoomState,
 } from '../shared/types.ts';
-import { soundFx } from '../lib/sound.ts';
+import { useAuctioneerVoice } from '../hooks/useAuctioneerVoice.ts';
+import { AuctioneerVoiceControls } from './AuctioneerVoiceControls.tsx';
 import { FranchiseCrest } from './FranchiseCrest.tsx';
 import { PlayerAvatar } from './PlayerAvatar.tsx';
 
@@ -37,6 +37,7 @@ interface LiveAuctionViewProps {
   clockOffsetMs: number;
   bidError: string | null;
   onPlaceBid: (amountLakhs?: number) => void;
+  onSkipLot: () => void;
   onTogglePause: () => Promise<void>;
   onNextPlayer: () => Promise<void>;
   onPrevPlayer: () => Promise<void>;
@@ -53,6 +54,7 @@ export function LiveAuctionView({
   clockOffsetMs,
   bidError,
   onPlaceBid,
+  onSkipLot,
   onTogglePause,
   onNextPlayer,
   onPrevPlayer,
@@ -61,17 +63,12 @@ export function LiveAuctionView({
   onOpenCompletedResults,
   onOpenFranchiseDashboard,
 }: LiveAuctionViewProps) {
-  const [muted, setMuted] = useState(false);
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [inspectFranchise, setInspectFranchise] = useState<FranchiseCode | null>(null);
   const [inspectTab, setInspectTab] = useState<'ALL' | 'RETAINED' | 'AUCTION'>('ALL');
   const [hostBusy, setHostBusy] = useState(false);
   const [navError, setNavError] = useState<string | null>(null);
   const [confirmFinish, setConfirmFinish] = useState(false);
-
-  const lastBidIdRef = useRef<string | null>(null);
-  const lastPhaseRef = useRef<string | null>(null);
-  const lastTickSecRef = useRef<number | null>(null);
 
   const isHost = room.hostGuestId === guest.guestId;
   const me = room.participants.find((p) => p.guestId === guest.guestId);
@@ -96,31 +93,22 @@ export function LiveAuctionView({
     ? Math.min(100, Math.max(0, (remainingSec / room.rules.countdownSeconds) * 100))
     : 0;
 
-  // Synthesized stadium audio feedback
-  useEffect(() => {
-    if (muted || !lot) return;
-    const topBidId = lot.bidsOnLot[0]?.id ?? null;
-    if (topBidId && topBidId !== lastBidIdRef.current) {
-      lastBidIdRef.current = topBidId;
-      soundFx.bidPlaced();
-    }
-    if (lot.phase !== lastPhaseRef.current) {
-      lastPhaseRef.current = lot.phase;
-      if (lot.phase === 'SOLD_REVEAL') soundFx.soldGavel();
-      if (lot.phase === 'UNSOLD_REVEAL') soundFx.unsoldTone();
-    }
-  }, [lot, muted]);
+  // Display-only Auctioneer Voice & Web Audio gavel/SFX synchronized to authoritative server RoomState
+  const auctioneerVoice = useAuctioneerVoice({
+    room,
+    myFranchiseCode: myFranchise?.code ?? null,
+    remainingSec,
+  });
 
-  useEffect(() => {
-    if (muted || !lot || lot.phase !== 'BIDDING' || room.status !== 'LIVE') return;
-    const secCeil = Math.ceil(remainingSec);
-    if (secCeil >= 1 && secCeil <= 3 && secCeil !== lastTickSecRef.current) {
-      lastTickSecRef.current = secCeil;
-      soundFx.countdownTick();
-    } else if (secCeil > 3) {
-      lastTickSecRef.current = null;
-    }
-  }, [remainingSec, lot, room.status, muted]);
+  const skippedCodes = lot?.skippedFranchiseCodes ?? [];
+  const hasSkippedLot = Boolean(myFranchise && skippedCodes.includes(myFranchise.code));
+
+  // Human participants managing a franchise in this room (for skip status display)
+  const humanManagers = room.participants.filter((p) => p.franchiseCode !== null);
+  const disconnectedSkippedCodes = humanManagers
+    .filter((p) => !p.connected && p.franchiseCode && !skippedCodes.includes(p.franchiseCode))
+    .map((p) => p.franchiseCode as FranchiseCode);
+  const effectiveSkippedCodes: FranchiseCode[] = [...skippedCodes, ...disconnectedSkippedCodes];
 
   // Compute human bid eligibility (mirrors authoritative server minimum-squad reserve)
   const myReserveInfo = myFranchise
@@ -135,8 +123,12 @@ export function LiveAuctionView({
     bidDisabledReason = 'Spectator mode — no franchise assigned';
   } else if (room.status === 'PAUSED') {
     bidDisabledReason = 'Auction is paused by the host';
+  } else if (lot?.phase === 'AI_RESOLVING') {
+    bidDisabledReason = 'All players skipped — AI deciding...';
   } else if (!lot || lot.phase !== 'BIDDING') {
     bidDisabledReason = 'Waiting for next player lot';
+  } else if (hasSkippedLot) {
+    bidDisabledReason = 'You skipped this player';
   } else if (lot.highestBidderCode === myFranchise.code) {
     bidDisabledReason = 'You currently hold the highest bid';
   } else if (myFranchise.squad.length >= room.rules.maxSquadSize) {
@@ -153,6 +145,50 @@ export function LiveAuctionView({
   }
 
   const canBid = bidDisabledReason === null && lot !== null;
+  const canSkip =
+    room.allowSkip &&
+    room.status === 'LIVE' &&
+    lot !== null &&
+    lot.phase === 'BIDDING' &&
+    myFranchise !== null &&
+    !hasSkippedLot &&
+    lot.highestBidderCode !== myFranchise.code;
+
+  // Desktop keyboard shortcut "S" for Skip (ignored while typing or when a modal is open)
+  useEffect(() => {
+    if (!canSkip || inspectFranchise !== null) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.metaKey || e.ctrlKey || e.altKey || e.repeat) return;
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+      if (e.key === 's' || e.key === 'S') {
+        e.preventDefault();
+        onSkipLot();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [canSkip, inspectFranchise, onSkipLot]);
+
+  // Escape-to-close for the Franchise Squad Inspector modal
+  useEffect(() => {
+    if (!inspectFranchise) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setInspectFranchise(null);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [inspectFranchise]);
   const franchises = Object.values(room.franchises);
   const inspected = inspectFranchise ? room.franchises[inspectFranchise] : null;
 
@@ -279,14 +315,7 @@ export function LiveAuctionView({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={() => setMuted((m) => !m)}
-            aria-label={muted ? 'Unmute audio' : 'Mute audio'}
-            className="p-2 text-[#CBD5E1] bg-[#111922] hover:bg-[#17222E] border border-[#1F2B38] rounded-lg transition-colors cursor-pointer"
-          >
-            {muted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
-          </button>
+          <AuctioneerVoiceControls voice={auctioneerVoice} />
 
           {isHost && (
             <>
@@ -595,6 +624,15 @@ export function LiveAuctionView({
                             Advancing in official sequence
                           </div>
                         </div>
+                      ) : lot.phase === 'AI_RESOLVING' ? (
+                        <div>
+                          <div className="font-display text-2xl font-bold text-[#D4AF37] tracking-wide">
+                            AI DECIDING
+                          </div>
+                          <div className="text-xs text-[#CBD5E1] mt-1">
+                            All players skipped — AI deciding...
+                          </div>
+                        </div>
                       ) : room.status === 'PAUSED' ? (
                         <div>
                           <div className="font-display text-3xl font-bold text-[#D4AF37] tracking-wide">
@@ -710,13 +748,71 @@ export function LiveAuctionView({
                           Jump {formatINR(lot.nextValidBidLakhs + 50)}
                         </button>
                       )}
+
+                    {room.allowSkip && myFranchise && (
+                      <button
+                        type="button"
+                        disabled={!canSkip}
+                        onClick={onSkipLot}
+                        title={
+                          hasSkippedLot
+                            ? 'You already skipped this player'
+                            : lot.highestBidderCode === myFranchise.code
+                              ? 'You currently hold the highest bid'
+                              : 'Skip this player (Shortcut: S)'
+                        }
+                        className="inline-flex items-center justify-center gap-1.5 px-4 py-3 text-xs font-semibold text-[#CBD5E1] bg-[#111922] hover:bg-[#17222E] hover:border-[#64748B] disabled:opacity-45 border border-[#263445] rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:cursor-not-allowed"
+                      >
+                        <SkipForward className="w-4 h-4" />
+                        <span>{hasSkippedLot ? 'Skipped' : 'Skip'}</span>
+                        {!hasSkippedLot && (
+                          <span className="hidden sm:inline font-mono text-[10px] text-[#64748B] ml-0.5">
+                            (S)
+                          </span>
+                        )}
+                      </button>
+                    )}
                   </div>
                 </div>
+
+                {/* Skip status indicator for multiplayer / solo rooms */}
+                {room.allowSkip &&
+                  (effectiveSkippedCodes.length > 0 || lot.phase === 'AI_RESOLVING') && (
+                    <div className="mt-3 pt-2.5 border-t border-[#1F2B38] flex flex-wrap items-center justify-between gap-2 text-xs">
+                      <span className="text-[#94A3B8] tabular-nums">
+                        {lot.phase === 'AI_RESOLVING'
+                          ? 'All players skipped — AI deciding...'
+                          : `${effectiveSkippedCodes.length} of ${humanManagers.length} player${humanManagers.length === 1 ? '' : 's'} skipped`}
+                      </span>
+                      {effectiveSkippedCodes.length > 0 && (
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          {effectiveSkippedCodes.map((code) => (
+                            <span
+                              key={code}
+                              className="inline-flex items-center gap-1 text-[11px] font-mono text-[#CBD5E1]"
+                            >
+                              <FranchiseCrest
+                                code={code}
+                                primaryColor={room.franchises[code].primaryColor}
+                                secondaryColor={room.franchises[code].secondaryColor}
+                                size="sm"
+                              />
+                              <span>{code}</span>
+                            </span>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  )}
 
                 {(bidDisabledReason || bidError) && (
                   <div
                     className={`mt-2.5 text-xs ${
-                      bidError ? 'text-[#F87171]' : 'text-[#94A3B8]'
+                      bidError
+                        ? 'text-[#F87171]'
+                        : hasSkippedLot
+                          ? 'text-[#F59E0B] font-medium'
+                          : 'text-[#94A3B8]'
                     }`}
                   >
                     {bidError || bidDisabledReason}
@@ -738,7 +834,7 @@ export function LiveAuctionView({
             <div className="flex items-center justify-between mb-3">
               <h2 className="font-display text-lg font-semibold text-white">Bid Activity</h2>
               <span className="text-xs text-[#94A3B8] tabular-nums">
-                {room.bidHistory.length} total bids
+                {room.bidHistory.filter((b) => b.entryType !== 'SKIP').length} total bids
               </span>
             </div>
 
@@ -759,16 +855,33 @@ export function LiveAuctionView({
                     key={b.id}
                     className="py-2 flex items-center justify-between gap-2 text-xs"
                   >
-                    <div className="min-w-0">
-                      <span className="font-mono font-bold text-white">{b.franchiseCode}</span>
-                      <span className="text-[#94A3B8]"> · {b.playerName}</span>
-                      <div className="text-[11px] text-[#64748B]">
-                        {b.placedBy} {b.isAi ? '(AI)' : '(Human)'}
-                      </div>
-                    </div>
-                    <span className="font-mono font-semibold text-[#22C55E] tabular-nums shrink-0">
-                      {formatINR(b.amountLakhs)}
-                    </span>
+                    {b.entryType === 'SKIP' ? (
+                      <>
+                        <div className="min-w-0">
+                          <span className="font-mono font-bold text-[#94A3B8]">
+                            {b.franchiseCode} skipped
+                          </span>
+                          <span className="text-[#64748B]"> · {b.playerName}</span>
+                          <div className="text-[11px] text-[#64748B]">{b.placedBy}</div>
+                        </div>
+                        <span className="font-mono text-[11px] text-[#64748B] shrink-0">
+                          Skipped
+                        </span>
+                      </>
+                    ) : (
+                      <>
+                        <div className="min-w-0">
+                          <span className="font-mono font-bold text-white">{b.franchiseCode}</span>
+                          <span className="text-[#94A3B8]"> · {b.playerName}</span>
+                          <div className="text-[11px] text-[#64748B]">
+                            {b.placedBy} {b.isAi ? '(AI)' : '(Human)'}
+                          </div>
+                        </div>
+                        <span className="font-mono font-semibold text-[#22C55E] tabular-nums shrink-0">
+                          {formatINR(b.amountLakhs)}
+                        </span>
+                      </>
+                    )}
                   </div>
                 ))
               )}

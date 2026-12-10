@@ -61,3 +61,28 @@ chmod 600 data/backups/cricket_arena_*.db
 - **Before every release or CSV import:** Take a manual snapshot via `/control-room` or CLI.
 - **Daily automated off-box backup:** Sync `data/backups/` to encrypted cloud object storage (e.g., GCS / S3) via a scheduled cron job and retain at least 14–30 daily snapshots.
 - **File permissions:** Keep `data/` at `0700` and `data/*.db` / `data/server.log` at `0600` so only the application service account can read or modify them.
+
+---
+
+## 5. Audited Data Baseline (SHA-256)
+
+Canonical SHA-256 hashes computed over `JSON.stringify` of rows ordered by primary key (`ORDER BY id` for `players`, `ORDER BY code` for `franchises`).
+
+### Current Baseline (Updated 2026-12-09 — Official IPL 2027, verified against `iplt20.com/auction/2027` on 10-12-2026)
+- **Authorized changes from prior baseline:**
+  - Trade: `Suryansh Shedge` (`PBKS` → `GT`, `traded_player = 1`)
+  - Trade: `Gurnoor Singh Brar` (`GT` → `PBKS`, `traded_player = 1`)
+  - Purse: `PBKS` updated from `1760` (`₹17.60 Cr`) → `1860` (`₹18.60 Cr`); Marco Jansen remains `WITHDRAWN` (excluded from squad/overseas counts)
+  - Purse: `MI` updated from `3225` (`₹32.25 Cr`) → `3025` (`₹30.25 Cr`)
+  - Combined 10-franchise purse: `₹295.60 Cr` (`29,560` lakhs); total players: `466` (`282` available, `183` retained, `1` withdrawn)
+- **`players` (`466` rows) SHA-256:**
+  `07ef8ce919732154296e44ffa3716a76cc911cf18061a36bdd8d4fe1d2f676f8`
+- **`franchises` (`10` rows) SHA-256:**
+  `393224d4139a7a44c02c0845aaaae63d57783daaeae33a627f0386500127d177`
+
+### Previous Baseline (Pre-Trade)
+- **`players` (`466` rows) SHA-256:**
+  `a9e6eeddd5aeac7358bc3d7961cc40c7938ca9b4015cb5daea84b9b78b391888`
+- **`franchises` (`10` rows) SHA-256:**
+  `189a87bffe7ecd395d056b0b9f328e0a369a1db912e9550e2ef2988c32e464bf`
+

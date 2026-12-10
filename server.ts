@@ -480,6 +480,44 @@ wss.on('connection', (ws, req) => {
         }
         return;
       }
+
+      if (msg.type === 'lot:skip') {
+        if (!meta.roomCode || !meta.guestId || !meta.sessionToken) {
+          ws.send(JSON.stringify({ type: 'bid:rejected', error: 'Not subscribed to a room.' }));
+          return;
+        }
+        const verified = await verifyGuestToken(meta.sessionToken);
+        if (ws.readyState !== WebSocket.OPEN) return;
+        if (!verified || verified.guestId !== meta.guestId) {
+          ws.send(
+            JSON.stringify({
+              type: 'auth:expired',
+              error: 'Valid guest session required.',
+            })
+          );
+          return;
+        }
+        if (!auctionEngine.isParticipant(meta.roomCode, verified.guestId)) {
+          ws.send(JSON.stringify({ type: 'bid:rejected', error: 'You are not in this room.' }));
+          return;
+        }
+        const expectedPlayerId =
+          typeof msg.playerId === 'string' && msg.playerId.trim() ? msg.playerId.trim() : undefined;
+        const expectedLotNumber =
+          typeof msg.lotNumber === 'number' && Number.isFinite(msg.lotNumber)
+            ? msg.lotNumber
+            : undefined;
+        const result = auctionEngine.skipActiveLot(
+          meta.roomCode,
+          verified.guestId,
+          expectedPlayerId,
+          expectedLotNumber
+        );
+        if (!result.ok && !result.ignored && ws.readyState === WebSocket.OPEN) {
+          ws.send(JSON.stringify({ type: 'bid:rejected', error: result.error }));
+        }
+        return;
+      }
     } catch {
       // Ignore malformed websocket frames or transient auth errors
     }
@@ -924,6 +962,67 @@ app.post('/api/rooms/:code/bid', requireGuest, (req: GuestRequest, res) => {
   );
   if (!result.ok) {
     res.status(400).json({ error: result.error });
+    return;
+  }
+  res.json({ room: result.room });
+});
+
+app.post('/api/rooms/:code/settings', requireGuest, (req: GuestRequest, res) => {
+  const ip = getClientIp(req);
+  const rl = checkSlidingRateLimit(`room_settings:${ip}:${req.guest!.guestId}`, 30, 5 * 60 * 1000);
+  if (!rl.allowed) {
+    res.setHeader('Retry-After', String(rl.retryAfterSeconds));
+    res.status(429).json({ error: 'Too many room setting updates. Please wait a moment.' });
+    return;
+  }
+  if (!auctionEngine.isParticipant(req.params.code, req.guest!.guestId)) {
+    res.status(403).json({ error: 'Join this room using the room code first.' });
+    return;
+  }
+  if (typeof req.body?.allowSkip !== 'boolean') {
+    res.status(400).json({ error: 'allowSkip must be a boolean.' });
+    return;
+  }
+  const result = auctionEngine.setAllowSkip(
+    req.params.code,
+    req.guest!.guestId,
+    req.body.allowSkip
+  );
+  if (!result.ok) {
+    res.status(400).json({ error: result.error });
+    return;
+  }
+  res.json({ room: result.room });
+});
+
+app.post('/api/rooms/:code/skip', requireGuest, (req: GuestRequest, res) => {
+  const ip = getClientIp(req);
+  const rl = checkSlidingRateLimit(`room_skip:${ip}:${req.guest!.guestId}`, 120, 5 * 60 * 1000);
+  if (!rl.allowed) {
+    res.setHeader('Retry-After', String(rl.retryAfterSeconds));
+    res.status(429).json({ error: 'Too many skip requests. Please wait a moment.' });
+    return;
+  }
+  if (!auctionEngine.isParticipant(req.params.code, req.guest!.guestId)) {
+    res.status(403).json({ error: 'Join this room using the room code first.' });
+    return;
+  }
+  const expectedPlayerId =
+    typeof req.body?.playerId === 'string' && req.body.playerId.trim()
+      ? req.body.playerId.trim()
+      : undefined;
+  const expectedLotNumber =
+    typeof req.body?.lotNumber === 'number' && Number.isFinite(req.body.lotNumber)
+      ? req.body.lotNumber
+      : undefined;
+  const result = auctionEngine.skipActiveLot(
+    req.params.code,
+    req.guest!.guestId,
+    expectedPlayerId,
+    expectedLotNumber
+  );
+  if (!result.ok) {
+    res.status(result.ignored ? 409 : 400).json({ error: result.error, ignored: Boolean(result.ignored) });
     return;
   }
   res.json({ room: result.room });

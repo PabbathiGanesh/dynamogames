@@ -16,6 +16,8 @@ import {
   GuestSession,
   RoomState,
 } from '../shared/types.ts';
+import { unlockAuctioneerAudio } from '../lib/auctioneerVoice.ts';
+import { unlockAudioContext } from '../lib/sound.ts';
 import { FranchiseCrest } from './FranchiseCrest.tsx';
 
 interface LobbyViewProps {
@@ -24,6 +26,7 @@ interface LobbyViewProps {
   wsConnected: boolean;
   onSelectFranchise: (code: FranchiseCode) => Promise<void>;
   onToggleReady: (isReady: boolean) => Promise<void>;
+  onToggleAllowSkip: (allowSkip: boolean) => Promise<void>;
   onStartAuction: () => Promise<void>;
   onLeaveRoom: () => Promise<void>;
 }
@@ -34,6 +37,7 @@ export function LobbyView({
   wsConnected,
   onSelectFranchise,
   onToggleReady,
+  onToggleAllowSkip,
   onStartAuction,
   onLeaveRoom,
 }: LobbyViewProps) {
@@ -79,7 +83,23 @@ export function LobbyView({
     }
   };
 
+  const handleToggleAllowSkip = async () => {
+    if (!isHost) return;
+    setError(null);
+    setBusy(true);
+    try {
+      await onToggleAllowSkip(!room.allowSkip);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to update Skip setting.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const handleStart = async () => {
+    // Unlock iOS/mobile speech & Web Audio inside direct user tap and activate voice unless muted
+    unlockAudioContext();
+    unlockAuctioneerAudio({ activateVoice: true });
     setError(null);
     setBusy(true);
     try {
@@ -294,6 +314,46 @@ export function LobbyView({
               <span className="font-mono text-[#22C55E] tabular-nums">
                 {room.remainingPoolCount} players · {room.allSetsSummary.length} sets
               </span>
+            </div>
+
+            <div className="pt-2.5 mt-2.5 border-t border-[#1F2B38] flex items-center justify-between gap-3">
+              <div>
+                <div className="text-white font-medium">Allow Skip</div>
+                <div className="text-[11px] text-[#64748B]">
+                  {room.allowSkip
+                    ? 'Instant AI resolution when all humans skip'
+                    : 'Standard 10s countdown for every lot'}
+                </div>
+              </div>
+              {isHost ? (
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={room.allowSkip}
+                  disabled={busy}
+                  onClick={handleToggleAllowSkip}
+                  className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition-colors cursor-pointer disabled:opacity-50 ${
+                    room.allowSkip
+                      ? 'bg-[#16A34A] border-[#16A34A]'
+                      : 'bg-[#0A0F14] border-[#2B3B4E]'
+                  }`}
+                >
+                  <span className="sr-only">Toggle Allow Skip</span>
+                  <span
+                    className={`inline-block h-4 w-4 rounded-full bg-white transition-transform ${
+                      room.allowSkip ? 'translate-x-5' : 'translate-x-1'
+                    }`}
+                  />
+                </button>
+              ) : (
+                <span
+                  className={`font-mono font-semibold ${
+                    room.allowSkip ? 'text-[#22C55E]' : 'text-[#94A3B8]'
+                  }`}
+                >
+                  {room.allowSkip ? 'ON' : 'OFF'}
+                </span>
+              )}
             </div>
           </div>
 

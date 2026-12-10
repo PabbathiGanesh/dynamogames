@@ -12,8 +12,8 @@ export const OFFICIAL_IPL_2027_PURSES_LAKHS: Record<FranchiseCode, number> = {
   GT: 875, // ₹8.75 Cr (3 slots, 2 overseas)
   KKR: 4165, // ₹41.65 Cr (8 slots, 3 overseas)
   LSG: 4745, // ₹47.45 Cr (7 slots, 3 overseas)
-  MI: 3225, // ₹32.25 Cr (9 slots, 2 overseas)
-  PBKS: 1760, // ₹17.60 Cr (7 slots, 3 overseas)
+  MI: 3025, // ₹30.25 Cr (9 slots, 2 overseas)
+  PBKS: 1860, // ₹18.60 Cr (7 slots, 3 overseas)
   RR: 2705, // ₹27.05 Cr (6 slots, 3 overseas)
   RCB: 1415, // ₹14.15 Cr (5 slots, 1 overseas)
   SRH: 4015, // ₹40.15 Cr (7 slots, 3 overseas)
@@ -51,7 +51,7 @@ export const INITIAL_FRANCHISES: Franchise[] = [
     secondaryColor: '#D4AF37',
     initialPurseLakhs: OFFICIAL_IPL_2027_PURSES_LAKHS.MI,
     officialPurseLakhs: OFFICIAL_IPL_2027_PURSES_LAKHS.MI,
-    notes: 'Sample simulator purse (editable in Admin).',
+    notes: 'Official IPL purse ₹30.25 Cr (iplt20.com, 10-12-2026).',
   },
   {
     code: 'RCB',
@@ -118,7 +118,7 @@ export const INITIAL_FRANCHISES: Franchise[] = [
     initialPurseLakhs: OFFICIAL_IPL_2027_PURSES_LAKHS.PBKS,
     officialPurseLakhs: OFFICIAL_IPL_2027_PURSES_LAKHS.PBKS,
     notes:
-      'Configured at ₹17.60 Cr. Marco Jansen is marked WITHDRAWN; his previous ₹7.00 Cr salary is already reflected in this purse.',
+      'Official IPL purse ₹18.60 Cr (iplt20.com, 10-12-2026). Marco Jansen WITHDRAWN.',
   },
   {
     code: 'GT',

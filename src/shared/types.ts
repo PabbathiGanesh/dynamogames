@@ -280,12 +280,18 @@ export interface BidEntry {
   amountLakhs: number;
   placedBy: string;
   isAi: boolean;
+  entryType?: 'BID' | 'SKIP';
   timestamp: string;
 }
 
 export type RoomStatus = 'LOBBY' | 'LIVE' | 'PAUSED' | 'COMPLETED';
 
-export type LotPhase = 'BIDDING' | 'SOLD_REVEAL' | 'UNSOLD_REVEAL' | 'COMPLETED';
+export type LotPhase =
+  | 'BIDDING'
+  | 'AI_RESOLVING'
+  | 'SOLD_REVEAL'
+  | 'UNSOLD_REVEAL'
+  | 'COMPLETED';
 
 export interface NextInSetPreview {
   id: string;
@@ -316,6 +322,8 @@ export interface ActiveLot {
   phaseEndsAt: number; // server epoch ms for SOLD/UNSOLD reveal
   bidsOnLot: BidEntry[];
   nextValidBidLakhs: number;
+  skippedFranchiseCodes: FranchiseCode[];
+  fastResolved?: boolean;
 }
 
 export interface RoomState {
@@ -323,6 +331,7 @@ export interface RoomState {
   name: string;
   mode: 'SOLO' | 'MULTIPLAYER';
   dataMode: DataMode;
+  allowSkip: boolean;
   status: RoomStatus;
   hostGuestId: string;
   createdAt: string;

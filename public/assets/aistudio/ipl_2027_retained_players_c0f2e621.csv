@@ -1,4 +1,4 @@
-﻿player_name,franchise,status,player_type,traded_player,base_price_lakhs,role,country,source_note
+player_name,franchise,status,player_type,traded_player,base_price_lakhs,role,country,source_note
 Akeal Hosein,CSK,RETAINED,OVERSEAS,FALSE,,,,Official IPL 2027 retention announcement; role/country/base price not supplied in retention advisory
 Anshul Kamboj,CSK,RETAINED,INDIAN,FALSE,,,,Official IPL 2027 retention announcement; role/country/base price not supplied in retention advisory
 Ayush Mhatre,CSK,RETAINED,INDIAN,FALSE,,,,Official IPL 2027 retention announcement; role/country/base price not supplied in retention advisory
@@ -37,7 +37,7 @@ Zeeshan Ansari,DC,RETAINED,INDIAN,TRUE,,,,Official IPL 2027 retention announceme
 Anuj Rawat,GT,RETAINED,INDIAN,FALSE,,,,Official IPL 2027 retention announcement; role/country/base price not supplied in retention advisory
 Ashok Sharma,GT,RETAINED,INDIAN,FALSE,,,,Official IPL 2027 retention announcement; role/country/base price not supplied in retention advisory
 Glenn Phillips,GT,RETAINED,OVERSEAS,FALSE,,,,Official IPL 2027 retention announcement; role/country/base price not supplied in retention advisory
-Gurnoor Singh Brar,GT,RETAINED,INDIAN,FALSE,,,,Official IPL 2027 retention announcement; role/country/base price not supplied in retention advisory
+Gurnoor Singh Brar,PBKS,RETAINED,INDIAN,TRUE,,,,Official IPL 2027 retention announcement; role/country/base price not supplied in retention advisory
 Harshal Patel,GT,RETAINED,INDIAN,TRUE,,,,Official IPL 2027 retention announcement; role/country/base price not supplied in retention advisory
 Jason Holder,GT,RETAINED,OVERSEAS,FALSE,,,,Official IPL 2027 retention announcement; role/country/base price not supplied in retention advisory
 Jayant Yadav,GT,RETAINED,INDIAN,FALSE,,,,Official IPL 2027 retention announcement; role/country/base price not supplied in retention advisory
@@ -120,7 +120,7 @@ Prabhsimran Singh,PBKS,RETAINED,INDIAN,FALSE,,,,Official IPL 2027 retention anno
 Priyansh Arya,PBKS,RETAINED,INDIAN,FALSE,,,,Official IPL 2027 retention announcement; role/country/base price not supplied in retention advisory
 Shashank Singh,PBKS,RETAINED,INDIAN,FALSE,,,,Official IPL 2027 retention announcement; role/country/base price not supplied in retention advisory
 Shreyas Iyer,PBKS,RETAINED,INDIAN,FALSE,,,,Official IPL 2027 retention announcement; role/country/base price not supplied in retention advisory
-Suryansh Shedge,PBKS,RETAINED,INDIAN,FALSE,,,,Official IPL 2027 retention announcement; role/country/base price not supplied in retention advisory
+Suryansh Shedge,GT,RETAINED,INDIAN,TRUE,,,,Official IPL 2027 retention announcement; role/country/base price not supplied in retention advisory
 Vishnu Vinod,PBKS,RETAINED,INDIAN,FALSE,,,,Official IPL 2027 retention announcement; role/country/base price not supplied in retention advisory
 Vyshak Vijaykumar,PBKS,RETAINED,INDIAN,FALSE,,,,Official IPL 2027 retention announcement; role/country/base price not supplied in retention advisory
 Xavier Bartlett,PBKS,RETAINED,OVERSEAS,FALSE,,,,Official IPL 2027 retention announcement; role/country/base price not supplied in retention advisory

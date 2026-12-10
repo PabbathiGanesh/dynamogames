@@ -716,7 +716,7 @@ export function buildDatabaseValidationReport(
       {
         file: 'Franchise Purses CSV (ZIP)',
         status: 'NOT_ATTACHED',
-        note: 'Not found in uploaded files. Existing database franchise purses (including PBKS ₹17.60 Cr) were preserved untouched; use Admin -> Franchise Purses CSV Import to upload.',
+        note: 'Not found in uploaded files. Existing database franchise purses (including PBKS ₹18.60 Cr) were preserved untouched; use Admin -> Franchise Purses CSV Import to upload.',
       },
       {
         file: 'Auction Base-Price Categories CSV (ZIP)',

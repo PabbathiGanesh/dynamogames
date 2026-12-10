@@ -546,6 +546,20 @@ export default function App() {
     }
   };
 
+  const handleToggleAllowSkip = async (allowSkip: boolean) => {
+    if (!guest || !room) return;
+    try {
+      const res = await api.updateRoomSettings(room.code, { allowSkip });
+      setRoom(res.room);
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 401) {
+        handleGuestSessionExpired(room.code);
+        return;
+      }
+      throw err;
+    }
+  };
+
   const handleStartAuction = async () => {
     if (!guest || !room) return;
     try {
@@ -636,6 +650,27 @@ export default function App() {
             return;
           }
           setBidError(err instanceof Error ? err.message : 'Bid rejected.');
+        });
+    }
+  };
+
+  const handleSkipLot = () => {
+    if (!room?.activeLot) return;
+    setBidError(null);
+    const playerId = room.activeLot.player.id;
+    const lotNumber = room.activeLot.lotNumber;
+    if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
+      wsRef.current.send(JSON.stringify({ type: 'lot:skip', playerId, lotNumber }));
+    } else if (guest) {
+      api
+        .skipLot(room.code, playerId, lotNumber)
+        .then((res) => setRoom(res.room))
+        .catch((err) => {
+          if (err instanceof ApiError && err.status === 401) {
+            handleGuestSessionExpired(room.code);
+            return;
+          }
+          setBidError(err instanceof Error ? err.message : 'Unable to skip player.');
         });
     }
   };
@@ -880,6 +915,7 @@ export default function App() {
               wsConnected={wsConnected}
               onSelectFranchise={handleSelectFranchise}
               onToggleReady={handleToggleReady}
+              onToggleAllowSkip={handleToggleAllowSkip}
               onStartAuction={handleStartAuction}
               onLeaveRoom={handleLeaveRoom}
             />
@@ -891,6 +927,7 @@ export default function App() {
               clockOffsetMs={clockOffsetMs}
               bidError={bidError}
               onPlaceBid={handlePlaceBid}
+              onSkipLot={handleSkipLot}
               onTogglePause={handleTogglePause}
               onNextPlayer={handleNextPlayer}
               onPrevPlayer={handlePrevPlayer}
