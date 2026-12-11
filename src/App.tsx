@@ -11,6 +11,7 @@ import {
   RoomState,
 } from './shared/types.ts';
 import { api, ApiError } from './lib/api.ts';
+import { AboutView } from './components/AboutView.tsx';
 import { AdminDashboardView } from './components/AdminDashboardView.tsx';
 import { FranchiseSquadView } from './components/FranchiseSquadView.tsx';
 import { HomeView } from './components/HomeView.tsx';
@@ -18,8 +19,9 @@ import { LiveAuctionView } from './components/LiveAuctionView.tsx';
 import { LobbyView } from './components/LobbyView.tsx';
 import { PlayerDatabaseView } from './components/PlayerDatabaseView.tsx';
 import { ResultsView } from './components/ResultsView.tsx';
+import { SocialLinks } from './components/SocialLinks.tsx';
 
-type AppView = 'HOME' | 'FRANCHISES' | 'ROOM' | 'PLAYERS' | 'RESULTS' | 'ADMIN';
+type AppView = 'HOME' | 'FRANCHISES' | 'ROOM' | 'PLAYERS' | 'RESULTS' | 'ABOUT' | 'ADMIN';
 
 const DEFAULT_RULES: AuctionRules = {
   maxSquadSize: 25,
@@ -67,29 +69,62 @@ function isAdminRoutePath(): boolean {
   }
 }
 
-function clearAdminRoutePathIfPresent() {
+function isAboutRoutePath(): boolean {
+  try {
+    const pathname = window.location.pathname.replace(/\/+$/, '').toLowerCase();
+    return pathname === '/about';
+  } catch {
+    return false;
+  }
+}
+
+function syncPublicPathname(
+  targetPath: '/' | '/about',
+  usePush = false,
+  targetHash = ''
+) {
   try {
     const url = new URL(window.location.href);
-    const pathname = url.pathname.replace(/\/+$/, '').toLowerCase();
+    const currentPath = url.pathname.replace(/\/+$/, '').toLowerCase() || '/';
     let changed = false;
-    if (pathname === '/control-room' || pathname === '/admin') {
-      url.pathname = '/';
+
+    if (currentPath !== targetPath) {
+      url.pathname = targetPath;
+      changed = true;
+    }
+    if (url.hash !== targetHash) {
+      url.hash = targetHash;
       changed = true;
     }
     if (url.searchParams.has('admin')) {
       url.searchParams.delete('admin');
       changed = true;
     }
+    if (targetPath === '/about' && url.searchParams.has('room')) {
+      url.searchParams.delete('room');
+      changed = true;
+    }
+
     if (changed) {
-      window.history.replaceState({}, '', url.toString());
+      if (usePush) {
+        window.history.pushState({}, '', url.toString());
+      } else {
+        window.history.replaceState({}, '', url.toString());
+      }
     }
   } catch {
     // Ignore history errors in restricted sandbox environments
   }
 }
 
+function clearAdminRoutePathIfPresent() {
+  syncPublicPathname('/', false);
+}
+
 export default function App() {
-  const [view, setView] = useState<AppView>(() => (isAdminRoutePath() ? 'ADMIN' : 'HOME'));
+  const [view, setView] = useState<AppView>(() =>
+    isAdminRoutePath() ? 'ADMIN' : isAboutRoutePath() ? 'ABOUT' : 'HOME'
+  );
   // Guest identity restored from server-verified HttpOnly cookie (never stored in localStorage)
   const [guest, setGuest] = useState<GuestSession | null>(null);
   const [sessionLoading, setSessionLoading] = useState(true);
@@ -167,7 +202,7 @@ export default function App() {
             }
           }
 
-          if (me.activeRoom && !isAdminRoutePath()) {
+          if (me.activeRoom && !isAdminRoutePath() && !isAboutRoutePath()) {
             setClockOffsetMs(Date.now() - me.activeRoom.serverTime);
             setRoom(me.activeRoom);
             syncRoomQueryParam(me.activeRoom.code);
@@ -209,6 +244,10 @@ export default function App() {
     const handlePopState = () => {
       if (isAdminRoutePath()) {
         setView('ADMIN');
+      } else if (isAboutRoutePath()) {
+        setView('ABOUT');
+      } else {
+        setView('HOME');
       }
     };
     window.addEventListener('popstate', handlePopState);
@@ -220,7 +259,11 @@ export default function App() {
   }, []);
 
   const navigatePublicView = useCallback((next: Exclude<AppView, 'ADMIN'>) => {
-    clearAdminRoutePathIfPresent();
+    if (next === 'ABOUT') {
+      syncPublicPathname('/about', true);
+    } else {
+      syncPublicPathname('/', isAboutRoutePath());
+    }
     setView(next);
   }, []);
 
@@ -686,15 +729,25 @@ export default function App() {
   };
 
   const handleOpenResults = (auctionId?: string) => {
+    syncPublicPathname('/', isAboutRoutePath());
     setSelectedResultId(auctionId || null);
     setView('RESULTS');
     loadPublicData();
   };
 
   const handleNavHowToPlay = () => {
+    syncPublicPathname('/', isAboutRoutePath());
     setView('HOME');
     setTimeout(() => {
       document.getElementById('how-to-play')?.scrollIntoView({ behavior: 'smooth' });
+    }, 60);
+  };
+
+  const handleNavContact = () => {
+    syncPublicPathname('/about', true, '#contact');
+    setView('ABOUT');
+    setTimeout(() => {
+      document.getElementById('contact')?.scrollIntoView({ behavior: 'smooth' });
     }, 60);
   };
 
@@ -772,6 +825,15 @@ export default function App() {
             >
               How to Play
             </button>
+            <button
+              type="button"
+              onClick={() => navigatePublicView('ABOUT')}
+              className={`hover:text-white transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                view === 'ABOUT' ? 'text-white underline underline-offset-8 decoration-[#16A34A] decoration-2' : ''
+              }`}
+            >
+              About
+            </button>
             {adminAuthenticated && (
               <button
                 type="button"
@@ -820,7 +882,11 @@ export default function App() {
 
         {/* Mobile Compact Nav */}
         <div className="md:hidden border-t border-[#1F2B38] px-4 py-2 flex items-center justify-between text-xs font-medium text-[#94A3B8] overflow-x-auto gap-4">
-          <button type="button" onClick={() => navigatePublicView('HOME')} className={view === 'HOME' ? 'text-white' : ''}>
+          <button
+            type="button"
+            onClick={() => navigatePublicView('HOME')}
+            className={`whitespace-nowrap shrink-0 ${view === 'HOME' ? 'text-white' : ''}`}
+          >
             Home
           </button>
           <button
@@ -829,7 +895,7 @@ export default function App() {
               navigatePublicView('FRANCHISES');
               loadPublicData();
             }}
-            className={view === 'FRANCHISES' ? 'text-white' : ''}
+            className={`whitespace-nowrap shrink-0 ${view === 'FRANCHISES' ? 'text-white' : ''}`}
           >
             Franchises
           </button>
@@ -839,7 +905,7 @@ export default function App() {
               navigatePublicView('PLAYERS');
               loadPublicData();
             }}
-            className={view === 'PLAYERS' ? 'text-white' : ''}
+            className={`whitespace-nowrap shrink-0 ${view === 'PLAYERS' ? 'text-white' : ''}`}
           >
             Players
           </button>
@@ -849,12 +915,33 @@ export default function App() {
               clearAdminRoutePathIfPresent();
               handleOpenResults();
             }}
-            className={view === 'RESULTS' ? 'text-white' : ''}
+            className={`whitespace-nowrap shrink-0 ${view === 'RESULTS' ? 'text-white' : ''}`}
           >
             Results
           </button>
+          <button
+            type="button"
+            onClick={() => {
+              clearAdminRoutePathIfPresent();
+              handleNavHowToPlay();
+            }}
+            className="whitespace-nowrap shrink-0"
+          >
+            How to Play
+          </button>
+          <button
+            type="button"
+            onClick={() => navigatePublicView('ABOUT')}
+            className={`whitespace-nowrap shrink-0 ${view === 'ABOUT' ? 'text-white' : ''}`}
+          >
+            About
+          </button>
           {adminAuthenticated && (
-            <button type="button" onClick={() => setView('ADMIN')} className={view === 'ADMIN' ? 'text-[#D4AF37]' : ''}>
+            <button
+              type="button"
+              onClick={() => setView('ADMIN')}
+              className={`whitespace-nowrap shrink-0 ${view === 'ADMIN' ? 'text-[#D4AF37]' : ''}`}
+            >
               Control Room
             </button>
           )}
@@ -951,8 +1038,13 @@ export default function App() {
           <ResultsView
             summaries={completedAuctions}
             initialAuctionId={selectedResultId}
+            guest={guest}
             onRefreshList={loadPublicData}
           />
+        )}
+
+        {view === 'ABOUT' && (
+          <AboutView onStartAuction={() => navigatePublicView('HOME')} />
         )}
 
         {view === 'ADMIN' && (
@@ -970,9 +1062,36 @@ export default function App() {
 
       {/* Clean Minimal Footer */}
       <footer className="border-t border-[#1F2B38] mt-auto">
-        <div className="max-w-[1360px] mx-auto px-6 py-6 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-[#64748B]">
-          <span>Cricket Arena – IPL Auction 2027 · Guest Mode Web Simulator</span>
-          <span>282 Official Auction List PDF players (Sets 1–39) · 183 Retained Players · Editable via Admin</span>
+        <div className="max-w-[1360px] mx-auto px-4 sm:px-6 py-6 flex flex-col md:flex-row items-center justify-between gap-4 text-xs text-[#64748B]">
+          <div className="flex flex-wrap items-center justify-center sm:justify-start gap-x-4 gap-y-2 text-center sm:text-left">
+            <span>Cricket Arena – IPL Auction 2027 · Guest Mode Web Simulator</span>
+            <div className="inline-flex items-center gap-3">
+              <button
+                type="button"
+                onClick={() => navigatePublicView('ABOUT')}
+                className="text-[#94A3B8] hover:text-white transition-colors underline underline-offset-4 cursor-pointer"
+              >
+                About
+              </button>
+              <span aria-hidden="true" className="text-[#334155]">·</span>
+              <a
+                href="/about#contact"
+                onClick={(e) => {
+                  e.preventDefault();
+                  handleNavContact();
+                }}
+                className="text-[#94A3B8] hover:text-white transition-colors underline underline-offset-4 cursor-pointer"
+              >
+                Contact
+              </a>
+            </div>
+          </div>
+          <div className="flex flex-col sm:flex-row items-center gap-3">
+            <SocialLinks variant="footer" />
+            <span className="text-center sm:text-right">
+              282 Official Auction List PDF players (Sets 1–39) · 183 Retained Players
+            </span>
+          </div>
         </div>
       </footer>
     </div>

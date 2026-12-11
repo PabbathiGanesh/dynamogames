@@ -6,19 +6,24 @@ import {
   formatINR,
   formatStandardCategory,
   FranchiseCode,
+  GuestSession,
 } from '../shared/types.ts';
 import { api } from '../lib/api.ts';
 import { FranchiseCrest } from './FranchiseCrest.tsx';
+import { ShareAuctionPanel } from './ShareAuctionPanel.tsx';
+import { SocialLinks } from './SocialLinks.tsx';
 
 interface ResultsViewProps {
   summaries: CompletedAuctionSummary[];
   initialAuctionId?: string | null;
+  guest?: GuestSession | null;
   onRefreshList: () => Promise<void>;
 }
 
 export function ResultsView({
   summaries,
   initialAuctionId,
+  guest,
 }: ResultsViewProps) {
   const [selectedId, setSelectedId] = useState<string | null>(
     initialAuctionId || summaries[0]?.id || null
@@ -48,6 +53,17 @@ export function ResultsView({
       .then((res) => {
         if (!cancelled) {
           setDetail(res.auction);
+          const list = Object.values(res.auction.franchises);
+          const myTeam =
+            (guest?.guestId
+              ? list.find((f) => f.managerGuestId === guest.guestId)
+              : undefined) ||
+            (res.auction.mode === 'SOLO'
+              ? list.find((f) => f.managedBy === 'HUMAN')
+              : undefined);
+          if (myTeam) {
+            setActiveFranchise(myTeam.code);
+          }
         }
       })
       .catch(() => {
@@ -59,7 +75,7 @@ export function ResultsView({
     return () => {
       cancelled = true;
     };
-  }, [selectedId]);
+  }, [selectedId, guest?.guestId]);
 
   if (summaries.length === 0) {
     return (
@@ -76,9 +92,18 @@ export function ResultsView({
 
   const franchises = detail ? Object.values(detail.franchises) : [];
   const selectedFranchiseObj = detail ? detail.franchises[activeFranchise] || franchises[0] : null;
+  const userOwnFranchise = detail
+    ? (guest?.guestId
+        ? franchises.find((f) => f.managerGuestId === guest.guestId)
+        : undefined) ||
+      (detail.mode === 'SOLO'
+        ? franchises.find((f) => f.managedBy === 'HUMAN')
+        : undefined) ||
+      selectedFranchiseObj
+    : null;
 
   return (
-    <div className="max-w-[1280px] mx-auto px-6 py-10">
+    <div className="max-w-[1280px] mx-auto px-4 sm:px-6 py-10">
       {/* Header & Auction Selector */}
       <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 pb-6 border-b border-[#1F2B38]">
         <div>
@@ -90,12 +115,12 @@ export function ResultsView({
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-3">
+        <div className="flex flex-wrap items-center gap-2.5 sm:gap-3">
           <select
             aria-label="Select completed auction"
             value={selectedId || ''}
             onChange={(e) => setSelectedId(e.target.value)}
-            className="bg-[#111922] border border-[#263445] rounded-lg px-3.5 py-2.5 text-sm text-white focus:border-[#D4AF37] focus:outline-none"
+            className="max-w-full bg-[#111922] border border-[#263445] rounded-lg px-3.5 py-2.5 text-sm text-white focus:border-[#D4AF37] focus:outline-none"
           >
             {summaries.map((s) => (
               <option key={s.id} value={s.id}>
@@ -103,6 +128,14 @@ export function ResultsView({
               </option>
             ))}
           </select>
+
+          {detail && userOwnFranchise && (
+            <ShareAuctionPanel
+              franchise={userOwnFranchise}
+              buttonLabel="Share my auction"
+              buttonVariant="secondary"
+            />
+          )}
 
           {detail && (
             <a
@@ -116,6 +149,10 @@ export function ResultsView({
           )}
         </div>
       </div>
+
+      {detail && (
+        <SocialLinks variant="results" className="mt-4" />
+      )}
 
       {loading && (
         <div className="py-16 text-center text-sm text-[#94A3B8]">Loading auction summary...</div>

@@ -29,6 +29,8 @@ import { useAuctioneerVoice } from '../hooks/useAuctioneerVoice.ts';
 import { AuctioneerVoiceControls } from './AuctioneerVoiceControls.tsx';
 import { FranchiseCrest } from './FranchiseCrest.tsx';
 import { PlayerAvatar } from './PlayerAvatar.tsx';
+import { ShareAuctionPanel } from './ShareAuctionPanel.tsx';
+import { SocialLinks } from './SocialLinks.tsx';
 
 interface LiveAuctionViewProps {
   room: RoomState;
@@ -242,17 +244,30 @@ export function LiveAuctionView({
   };
 
   if (room.status === 'COMPLETED') {
+    const shareFranchise =
+      myFranchise ||
+      Object.values(room.franchises).find((f) => f.managedBy === 'HUMAN') ||
+      Object.values(room.franchises)[0] ||
+      null;
+
     return (
-      <div className="max-w-[960px] mx-auto px-6 py-16 text-center">
+      <div className="max-w-[960px] mx-auto px-4 sm:px-6 py-14 sm:py-16 text-center">
         <CheckCircle2 className="w-12 h-12 text-[#22C55E] mx-auto mb-4" />
-        <h1 className="font-display text-4xl font-bold text-white">
+        <h1 className="font-display text-3xl sm:text-4xl font-bold text-white">
           Auction Complete — Results Saved
         </h1>
         <p className="text-sm text-[#94A3B8] mt-3 max-w-lg mx-auto">
           {room.soldCount} players were sold and {room.unsoldCount} went unsold in {room.name}.
           Every franchise squad has been archived and is ready for CSV export.
         </p>
-        <div className="mt-8 flex flex-wrap items-center justify-center gap-4">
+        <div className="mt-8 flex flex-wrap items-center justify-center gap-3 sm:gap-4">
+          {shareFranchise && (
+            <ShareAuctionPanel
+              franchise={shareFranchise}
+              buttonLabel="Share my auction"
+              buttonVariant="primary"
+            />
+          )}
           {room.completedAuctionId && (
             <button
               type="button"
@@ -270,6 +285,11 @@ export function LiveAuctionView({
             Return to Homepage
           </button>
         </div>
+
+        <SocialLinks
+          variant="results"
+          className="mt-8 pt-6 border-t border-[#1F2B38] flex flex-col items-center"
+        />
       </div>
     );
   }
