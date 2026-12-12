@@ -1,4 +1,3 @@
-import { X } from 'lucide-react';
 import {
   formatCricketStyle,
   formatINR,
@@ -9,6 +8,7 @@ import {
   SquadPlayerEntry,
 } from '../shared/types.ts';
 import { PlayerAvatar } from './PlayerAvatar.tsx';
+import { Modal } from './ui/index.ts';
 
 export interface PlayerProfileModalProps {
   player: Player | null;
@@ -47,7 +47,7 @@ export function PlayerProfileModal({
       ? player.cappedStatus
       : squadEntry?.cappedStatus && squadEntry.cappedStatus !== 'Not Specified'
         ? squadEntry.cappedStatus
-        : 'Not Available in Source';
+        : 'Not listed';
 
   const isRetained = player
     ? player.status === 'RETAINED'
@@ -60,26 +60,26 @@ export function PlayerProfileModal({
   const tradedPlayer = player?.tradedPlayer ?? squadEntry?.tradedPlayer ?? false;
 
   const displayStatus = isAuctionBuy
-    ? `SOLD (${liveStatus?.franchiseCode ?? franchiseCode ?? ''})`
+    ? `Sold (${liveStatus?.franchiseCode ?? franchiseCode ?? ''})`
     : isRetained
       ? tradedPlayer
-        ? 'RETAINED (TRADED)'
-        : 'RETAINED'
+        ? 'Retained (traded)'
+        : 'Retained'
       : isWithdrawn
-        ? 'WITHDRAWN'
+        ? 'Withdrawn'
         : isUnsold
-          ? 'UNSOLD'
-          : 'AUCTION POOL';
+          ? 'Unsold'
+          : 'Auction pool';
 
   const statusColor = isAuctionBuy
-    ? 'text-[#22C55E]'
+    ? 'text-[#E0B341]'
     : isRetained
       ? 'text-[#38BDF8]'
       : isWithdrawn
         ? 'text-[#F87171]'
         : isUnsold
-          ? 'text-[#F59E0B]'
-          : 'text-[#22C55E]';
+          ? 'text-[#A3B2C6]'
+          : 'text-[#4ADE80]';
 
   const activeFranchise =
     liveStatus?.franchiseCode ??
@@ -97,37 +97,41 @@ export function PlayerProfileModal({
     (squadEntry?.acquiredVia === 'RETAINED' ? squadEntry.purchasePriceLakhs : null);
 
   const priceLabel = isAuctionBuy
-    ? 'Auction Purchase Price'
+    ? 'Auction price'
     : isRetained
-      ? 'Retention Price'
-      : 'Reserve Base Price';
+      ? 'Retention price'
+      : 'Base price';
 
   const priceValue = isAuctionBuy
     ? auctionPriceLakhs && auctionPriceLakhs > 0
       ? formatINRDual(auctionPriceLakhs)
-      : 'Not Disclosed'
+      : 'Undisclosed'
     : isRetained
       ? retainedPriceLakhs && retainedPriceLakhs > 0
         ? formatINRDual(retainedPriceLakhs)
-        : 'Not Disclosed'
+        : 'Undisclosed'
       : player && player.basePriceLakhs > 0
         ? formatINRDual(player.basePriceLakhs)
-        : 'Not Available in Source';
+        : 'Not listed';
+
+  const subtitleParts = [
+    category,
+    country,
+    isOverseas ? 'Overseas' : 'Indian',
+  ].filter(Boolean);
 
   return (
-    <div
-      className="fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-center justify-center p-4"
-      onClick={onClose}
-      role="dialog"
-      aria-modal="true"
-      aria-label={`${name} player profile`}
+    <Modal
+      open={true}
+      onClose={onClose}
+      title={name}
+      subtitle={subtitleParts.join(' · ')}
+      maxWidthClass="max-w-lg"
     >
-      <div
-        className="bg-[#111922] border border-[#263445] rounded-xl max-w-lg w-full max-h-[90vh] flex flex-col overflow-hidden"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="p-6 flex items-start gap-4 border-b border-[#1F2B38] shrink-0">
-          <div className="w-20 h-20 rounded-xl overflow-hidden bg-[#0A0F14] border border-[#1F2B38] shrink-0">
+      <div className="space-y-5">
+        {/* Portrait + Status + Lot Header */}
+        <div className="flex items-center gap-4">
+          <div className="w-16 h-16 rounded-xl overflow-hidden bg-[#0B1017] border border-[#222E3E] shrink-0">
             <PlayerAvatar
               key={`${player?.id ?? squadEntry?.playerId ?? name}-${imageUrl}`}
               name={name}
@@ -137,120 +141,97 @@ export function PlayerProfileModal({
             />
           </div>
           <div className="min-w-0 flex-1">
-            <div className="flex items-start justify-between gap-2">
-              <h3 className="font-display text-2xl font-bold text-white leading-tight">
-                {name}
-              </h3>
-              <button
-                type="button"
-                onClick={onClose}
-                aria-label="Close player profile"
-                className="p-1.5 text-[#94A3B8] hover:text-white rounded-lg cursor-pointer shrink-0"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-            <div className="text-xs text-[#94A3B8] mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-0.5">
-              <span className="font-semibold text-[#D4AF37]">{category}</span>
-              <span aria-hidden="true">·</span>
-              <span>{country}</span>
-              <span aria-hidden="true">·</span>
-              <span>{isOverseas ? 'Overseas' : 'Indian'}</span>
-              <span aria-hidden="true">·</span>
-              <span className={`font-semibold ${statusColor}`}>{displayStatus}</span>
-            </div>
+            <div className={`text-xs font-semibold ${statusColor}`}>{displayStatus}</div>
             {player?.serialNumber != null && (
-              <div className="text-xs font-mono text-[#94A3B8] mt-1">
-                List Sr. #{player.serialNumber} · Set {player.setNumber} ({player.setCode}) ·{' '}
-                {player.categoryName}
+              <div className="text-xs font-mono text-[#A3B2C6] mt-1">
+                Lot #{player.serialNumber} · Set {player.setNumber} ({player.setCode})
               </div>
+            )}
+            {player?.categoryName && (
+              <div className="text-xs text-[#8899AE] mt-0.5 truncate">{player.categoryName}</div>
             )}
           </div>
         </div>
 
-        <div className="p-6 space-y-5 overflow-y-auto">
-          {/* Price Highlight Strip */}
-          <div className="bg-[#0A0F14] border border-[#1F2B38] rounded-lg px-4 py-3 flex items-center justify-between gap-3">
-            <span className="text-xs text-[#94A3B8]">{priceLabel}</span>
-            <span
-              className={`font-mono text-sm font-bold tabular-nums ${
-                priceValue === 'Not Disclosed' || priceValue === 'Not Available in Source'
-                  ? 'text-[#94A3B8]'
-                  : isAuctionBuy
-                    ? 'text-[#22C55E]'
-                    : 'text-[#D4AF37]'
-              }`}
-            >
-              {priceValue}
-            </span>
-          </div>
-
-          {/* Cricket Profile Details */}
-          <div className="grid grid-cols-2 gap-x-6 gap-y-3 text-sm">
-            <div>
-              <div className="text-xs text-[#64748B]">Category / Specialism</div>
-              <div className="text-white font-medium mt-0.5">{category}</div>
-            </div>
-            <div>
-              <div className="text-xs text-[#64748B]">Playing Role</div>
-              <div className="text-white mt-0.5">
-                {role === 'Not Specified' ? 'Not Available in Source' : role}
-              </div>
-            </div>
-            <div>
-              <div className="text-xs text-[#64748B]">Batting Hand</div>
-              <div className="text-white mt-0.5">{battingStyle}</div>
-            </div>
-            <div>
-              <div className="text-xs text-[#64748B]">Bowling Style</div>
-              <div className="text-white mt-0.5">{bowlingStyle}</div>
-            </div>
-            <div>
-              <div className="text-xs text-[#64748B]">Capped / Uncapped</div>
-              <div className="text-white mt-0.5">{cappedStatus}</div>
-            </div>
-            <div>
-              <div className="text-xs text-[#64748B]">
-                {isAuctionBuy ? 'Purchased By' : isRetained ? 'Retained Franchise' : '2026 Franchise'}
-              </div>
-              <div className="text-white font-mono mt-0.5">
-                {activeFranchise || 'Not Available in Source'}
-              </div>
-            </div>
-            {player?.dob && (
-              <div>
-                <div className="text-xs text-[#64748B]">DOB / Age</div>
-                <div className="text-white font-mono text-xs mt-0.5">
-                  {player.dob} {player.age ? `(Age ${player.age})` : ''}
-                </div>
-              </div>
-            )}
-            {player?.stateAssociation && (
-              <div>
-                <div className="text-xs text-[#64748B]">State Association</div>
-                <div className="text-white font-mono text-xs mt-0.5">
-                  {player.stateAssociation}
-                </div>
-              </div>
-            )}
-          </div>
-
-          {player?.notes && (
-            <div className="pt-3 border-t border-[#1F2B38]">
-              <div className="text-xs text-[#64748B] mb-1">Source Notes</div>
-              <p className="text-xs text-[#94A3B8] leading-relaxed">{player.notes}</p>
-            </div>
-          )}
-
-          {isRetained && !retainedPriceLakhs && (
-            <div className="text-[11px] text-[#64748B] pt-2 border-t border-[#1F2B38]">
-              Individual retention price was not disclosed in the uploaded IPL 2027 retained-player
-              source and is never estimated or double-deducted from franchise auction purses.
-              {player && player.basePriceLakhs > 0 ? ` Reference: ${formatINR(player.basePriceLakhs)}.` : ''}
-            </div>
-          )}
+        {/* Price Summary Strip */}
+        <div className="bg-[#0E141D] border border-[#222E3E] rounded-lg px-4 py-3 flex items-center justify-between gap-3">
+          <span className="text-xs text-[#8899AE]">{priceLabel}</span>
+          <span
+            className={`font-mono text-sm font-bold tabular-nums ${
+              priceValue === 'Undisclosed' || priceValue === 'Not listed'
+                ? 'text-[#8899AE]'
+                : 'text-[#E0B341]'
+            }`}
+          >
+            {priceValue}
+          </span>
         </div>
+
+        {/* Cricket Profile Details */}
+        <dl className="grid grid-cols-2 gap-x-6 gap-y-3.5 text-sm">
+          <div>
+            <dt className="text-xs text-[#8899AE]">Category</dt>
+            <dd className="text-[#F3F6FA] font-medium mt-0.5">{category}</dd>
+          </div>
+          <div>
+            <dt className="text-xs text-[#8899AE]">Playing role</dt>
+            <dd className="text-[#F3F6FA] mt-0.5">
+              {role === 'Not Specified' ? 'Not listed' : role}
+            </dd>
+          </div>
+          <div>
+            <dt className="text-xs text-[#8899AE]">Batting</dt>
+            <dd className="text-[#F3F6FA] mt-0.5">{battingStyle}</dd>
+          </div>
+          <div>
+            <dt className="text-xs text-[#8899AE]">Bowling</dt>
+            <dd className="text-[#F3F6FA] mt-0.5">{bowlingStyle}</dd>
+          </div>
+          <div>
+            <dt className="text-xs text-[#8899AE]">Capped status</dt>
+            <dd className="text-[#F3F6FA] mt-0.5">{cappedStatus}</dd>
+          </div>
+          <div>
+            <dt className="text-xs text-[#8899AE]">
+              {isAuctionBuy ? 'Bought by' : isRetained ? 'Retained by' : 'Previous team'}
+            </dt>
+            <dd className="text-[#F3F6FA] font-mono mt-0.5">{activeFranchise || '—'}</dd>
+          </div>
+          {player?.dob && (
+            <div>
+              <dt className="text-xs text-[#8899AE]">DOB / age</dt>
+              <dd className="text-[#F3F6FA] font-mono text-xs mt-0.5">
+                {player.dob} {player.age ? `(Age ${player.age})` : ''}
+              </dd>
+            </div>
+          )}
+          {player?.stateAssociation && (
+            <div>
+              <dt className="text-xs text-[#8899AE]">Association</dt>
+              <dd className="text-[#F3F6FA] font-mono text-xs mt-0.5">
+                {player.stateAssociation}
+              </dd>
+            </div>
+          )}
+        </dl>
+
+        {player?.notes && (
+          <div className="pt-3 border-t border-[#222E3E]">
+            <div className="text-xs text-[#8899AE] mb-1">Notes</div>
+            <p className="text-xs text-[#A3B2C6] leading-relaxed">{player.notes}</p>
+          </div>
+        )}
+
+        {isRetained && !retainedPriceLakhs && (
+          <p className="text-[11px] text-[#8899AE] pt-3 border-t border-[#222E3E] leading-relaxed">
+            Individual retention price is not publicly disclosed and is not deducted again from the
+            franchise auction purse.
+            {player && player.basePriceLakhs > 0
+              ? ` Reference: ${formatINR(player.basePriceLakhs)}.`
+              : ''}
+          </p>
+        )}
       </div>
-    </div>
+    </Modal>
   );
 }

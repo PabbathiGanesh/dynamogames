@@ -185,6 +185,18 @@ export interface GuestSession {
   createdAt: string;
 }
 
+export type HostRole = 'PLAYER' | 'CONDUCTOR';
+
+export type PauseReason = 'HOST' | 'ALL_AWAY';
+
+export interface RejoinableRoomSummary {
+  code: string;
+  name: string;
+  mode: 'SOLO' | 'MULTIPLAYER';
+  status: RoomStatus;
+  franchiseCode: FranchiseCode | null;
+}
+
 export interface RoomCheckInfo {
   exists: boolean;
   code?: string;
@@ -192,6 +204,7 @@ export interface RoomCheckInfo {
   mode?: 'SOLO' | 'MULTIPLAYER';
   status?: RoomStatus;
   participantCount?: number;
+  allowLateJoin?: boolean;
 }
 
 export interface RoomParticipant {
@@ -201,6 +214,8 @@ export interface RoomParticipant {
   isHost: boolean;
   isReady: boolean;
   connected: boolean;
+  status: 'ACTIVE' | 'AWAY';
+  awaySince: number | null;
   joinedAt: string;
 }
 
@@ -252,6 +267,9 @@ export interface FranchiseSquadSummary {
   availableOverseasSlots: number;
   maxSquadSize: number;
   maxOverseas: number;
+  heldSlots?: FranchiseHeldSlot[];
+  heldSquadSlots?: number;
+  heldOverseasSlots?: number;
   players: SquadPlayerEntry[];
 }
 
@@ -269,6 +287,9 @@ export interface FranchiseRoomState {
   managerName: string;
   squad: SquadPlayerEntry[];
   overseasCount: number;
+  heldSlots?: FranchiseHeldSlot[];
+  heldSquadSlots?: number;
+  heldOverseasSlots?: number;
 }
 
 export interface BidEntry {
@@ -332,8 +353,14 @@ export interface RoomState {
   mode: 'SOLO' | 'MULTIPLAYER';
   dataMode: DataMode;
   allowSkip: boolean;
+  allowLateJoin: boolean;
+  hostRole: HostRole;
   status: RoomStatus;
   hostGuestId: string;
+  originalHostGuestId: string;
+  pausedBy: PauseReason | null;
+  pausedRemainingMs: number | null;
+  allAwayExpiresAt: number | null;
   createdAt: string;
   serverTime: number;
   rules: AuctionRules;
@@ -486,3 +513,108 @@ export const ROLE_DEFAULT_IMAGES: Record<PlayerRole, string> = {
 
 export const HERO_STADIUM_IMAGE =
   '/src/assets/images/hero_cricket_stadium_1796558624339.jpg';
+
+/**
+ * Single on/off flag for matching official IPL 2027 slot figures that still count
+ * Marco Jansen (retired 30 Nov 2026) in PBKS's squad (19/25, 6/8 overseas, 6 slots open).
+ * Set to `false` to revert PBKS to 18/25 and 3 overseas slots with zero database changes.
+ */
+export const ENABLE_PBKS_JANSEN_HELD_SLOT = true;
+
+export interface FranchiseHeldSlot {
+  id: string;
+  franchiseCode: FranchiseCode;
+  playerName: string;
+  isOverseas: boolean;
+  label: string;
+  shortNote: string;
+  note: string;
+}
+
+const PBKS_JANSEN_HELD_SLOT: FranchiseHeldSlot = {
+  id: 'held-pbks-marco-jansen',
+  franchiseCode: 'PBKS',
+  playerName: 'Marco Jansen',
+  isOverseas: true,
+  label: 'Marco Jansen (retired) — slot held',
+  shortNote: '+ 1 slot held for Marco Jansen (retired)',
+  note: 'Official IPL 2027 figures still count Marco Jansen (retired 30 Nov 2026) in PBKS’s squad. He stays withdrawn and non-playable, while 1 overseas slot is held (19/25 squad, 6/8 overseas, 6 slots open: up to 2 overseas + 4 Indian).',
+};
+
+export function getHeldSlotsForFranchise(
+  code: FranchiseCode,
+  enabled: boolean = ENABLE_PBKS_JANSEN_HELD_SLOT
+): FranchiseHeldSlot[] {
+  if (!enabled) return [];
+  return code === 'PBKS' ? [PBKS_JANSEN_HELD_SLOT] : [];
+}
+
+export function getHeldSlotCounts(franchise: {
+  heldSlots?: FranchiseHeldSlot[];
+  heldSquadSlots?: number;
+  heldOverseasSlots?: number;
+}): {
+  heldSlots: FranchiseHeldSlot[];
+  heldSquadSlots: number;
+  heldOverseasSlots: number;
+} {
+  const heldSlots = franchise.heldSlots ?? [];
+  const heldSquadSlots = franchise.heldSquadSlots ?? heldSlots.length;
+  const heldOverseasSlots =
+    franchise.heldOverseasSlots ?? heldSlots.filter((s) => s.isOverseas).length;
+  return { heldSlots, heldSquadSlots, heldOverseasSlots };
+}
+
+export function getEffectiveSquadCounts(
+  franchise: Pick<
+    FranchiseRoomState,
+    'squad' | 'overseasCount' | 'heldSlots' | 'heldSquadSlots' | 'heldOverseasSlots'
+  >,
+  rules: Pick<AuctionRules, 'maxSquadSize' | 'maxOverseas'>
+): {
+  playableSquadSize: number;
+  playableOverseasCount: number;
+  playableIndianCount: number;
+  heldSlots: FranchiseHeldSlot[];
+  heldSquadSlots: number;
+  heldOverseasSlots: number;
+  effectiveSquadSize: number;
+  effectiveOverseasCount: number;
+  openSquadSlots: number;
+  openOverseasSlots: number;
+} {
+  const playableSquadSize = franchise.squad.length;
+  const playableOverseasCount = franchise.overseasCount;
+  const playableIndianCount = Math.max(0, playableSquadSize - playableOverseasCount);
+  const { heldSlots, heldSquadSlots, heldOverseasSlots } = getHeldSlotCounts(franchise);
+  const effectiveSquadSize = playableSquadSize + heldSquadSlots;
+  const effectiveOverseasCount = playableOverseasCount + heldOverseasSlots;
+  const openSquadSlots = Math.max(0, rules.maxSquadSize - effectiveSquadSize);
+  const openOverseasSlots = Math.max(0, rules.maxOverseas - effectiveOverseasCount);
+
+  return {
+    playableSquadSize,
+    playableOverseasCount,
+    playableIndianCount,
+    heldSlots,
+    heldSquadSlots,
+    heldOverseasSlots,
+    effectiveSquadSize,
+    effectiveOverseasCount,
+    openSquadSlots,
+    openOverseasSlots,
+  };
+}
+
+export function getHeldSlotShortNote(
+  heldSlots?: FranchiseHeldSlot[],
+  heldSquadSlots?: number
+): string | null {
+  if (heldSlots && heldSlots.length > 0) {
+    return heldSlots.map((s) => s.shortNote).join('; ');
+  }
+  if ((heldSquadSlots ?? 0) > 0) {
+    return PBKS_JANSEN_HELD_SLOT.shortNote;
+  }
+  return null;
+}

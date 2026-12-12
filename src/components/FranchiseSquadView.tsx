@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { ArrowLeft, Radio, ShieldCheck, Users } from 'lucide-react';
+import { ArrowLeft, Radio, Users } from 'lucide-react';
 import {
   AuctionRules,
   DataMode,
@@ -9,12 +9,15 @@ import {
   Franchise,
   FranchiseCode,
   FranchiseSquadSummary,
+  getEffectiveSquadCounts,
   Player,
   RoomState,
   SquadPlayerEntry,
 } from '../shared/types.ts';
 import { FranchiseCrest } from './FranchiseCrest.tsx';
+import { PlayerAvatar } from './PlayerAvatar.tsx';
 import { PlayerProfileModal } from './PlayerProfileModal.tsx';
+import { Button, EmptyState, Skeleton, Tabs } from './ui/index.ts';
 
 interface FranchiseSquadViewProps {
   selectedCode: FranchiseCode;
@@ -74,6 +77,8 @@ function buildLiveSummaryFromRoom(
     }
   }
 
+  const counts = getEffectiveSquadCounts(rf, room.rules);
+
   return {
     code: rf.code,
     name: rf.name,
@@ -90,19 +95,22 @@ function buildLiveSummaryFromRoom(
     auctionSpentLakhs,
     totalSpentLakhs: rf.totalSpentLakhs,
     remainingPurseLakhs: rf.remainingPurseLakhs,
-    totalSquadSize: rf.squad.length,
+    totalSquadSize: counts.effectiveSquadSize,
     retainedCount,
     auctionPurchasedCount,
     indianCount,
-    overseasCount,
+    overseasCount: counts.effectiveOverseasCount,
     battersCount,
     bowlersCount,
     allRoundersCount,
     wicketkeepersCount,
-    availableSquadSlots: Math.max(0, room.rules.maxSquadSize - rf.squad.length),
-    availableOverseasSlots: Math.max(0, room.rules.maxOverseas - overseasCount),
+    availableSquadSlots: counts.openSquadSlots,
+    availableOverseasSlots: counts.openOverseasSlots,
     maxSquadSize: room.rules.maxSquadSize,
     maxOverseas: room.rules.maxOverseas,
+    heldSlots: counts.heldSlots,
+    heldSquadSlots: counts.heldSquadSlots,
+    heldOverseasSlots: counts.heldOverseasSlots,
     players: rf.squad,
   };
 }
@@ -129,13 +137,7 @@ export function FranchiseSquadView({
     return map;
   }, [players]);
 
-  const franchiseByCode = useMemo(() => {
-    const map = new Map<FranchiseCode, Franchise>();
-    for (const f of franchises) map.set(f.code, f);
-    return map;
-  }, [franchises]);
-
-  // If user is in an active auction room, automatically reflect live auction purchases!
+  // If user is in an active auction room, automatically reflect live auction purchases
   const isLiveRoomSync = Boolean(room && room.status !== 'LOBBY');
 
   const allSummaries = useMemo(() => {
@@ -166,8 +168,14 @@ export function FranchiseSquadView({
 
   if (!activeSummary) {
     return (
-      <div className="max-w-[1280px] mx-auto px-6 py-16 text-center text-[#94A3B8]">
-        Loading franchise squads...
+      <div
+        className="max-w-[1280px] mx-auto px-4 sm:px-6 py-8 sm:py-10 space-y-6"
+        aria-busy="true"
+        aria-label="Loading franchise squads"
+      >
+        <Skeleton className="h-14 w-full rounded-xl" />
+        <Skeleton className="h-64 w-full rounded-xl" />
+        <Skeleton className="h-72 w-full rounded-xl" />
       </div>
     );
   }
@@ -191,88 +199,74 @@ export function FranchiseSquadView({
   const modalBasePlayer = selectedEntry ? playerById.get(selectedEntry.playerId) || null : null;
 
   return (
-    <div className="max-w-[1320px] mx-auto px-6 py-8 space-y-6">
+    <div className="max-w-[1280px] mx-auto px-4 sm:px-6 py-6 sm:py-8 space-y-6">
       {/* Top Action & Mode Strip */}
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <div className="flex items-center gap-4">
-          <button
-            type="button"
-            onClick={onBack}
-            className="inline-flex items-center gap-1.5 text-sm font-medium text-[#94A3B8] hover:text-white transition-colors cursor-pointer whitespace-nowrap shrink-0"
-          >
-            <ArrowLeft className="w-4 h-4" />
-            <span>Back to Home</span>
-          </button>
-          <span className="text-[#263445]" aria-hidden="true">|</span>
-          <span className="text-xs text-[#94A3B8]">
-            IPL 2027 Franchise Squad &amp; Purse Dashboard
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-3">
+          <Button variant="ghost" size="sm" onClick={onBack} className="-ml-2">
+            <ArrowLeft className="w-4 h-4" aria-hidden="true" />
+            <span>Home</span>
+          </Button>
+          <span className="text-[#314258]" aria-hidden="true">
+            /
           </span>
+          <span className="text-xs font-medium text-[#A3B2C6]">Franchises &amp; squads</span>
         </div>
 
         <div className="flex items-center gap-3">
           {isLiveRoomSync && room ? (
-            <div className="flex items-center gap-3 bg-[#111922] border border-[#16A34A]/50 rounded-lg px-3.5 py-2">
-              <Radio className="w-4 h-4 text-[#22C55E] shrink-0" />
-              <span className="text-xs text-white font-medium">
-                Live Sync: Room <span className="font-mono text-[#D4AF37]">{room.code}</span> (
-                {room.soldCount} sold)
+            <div className="flex flex-wrap items-center gap-3 bg-[#121923] border border-[#15803D]/50 rounded-[10px] px-3.5 py-2">
+              <span className="inline-flex items-center gap-1.5 text-xs font-medium text-[#4ADE80]">
+                <Radio className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                <span>Live sync</span>
+              </span>
+              <span className="text-xs text-[#A3B2C6] tabular-nums">
+                Room <span className="font-mono text-[#F3F6FA]">{room.code}</span> ·{' '}
+                {room.soldCount} sold
               </span>
               {onReturnToRoom && (
                 <button
                   type="button"
                   onClick={onReturnToRoom}
-                  className="text-xs font-semibold text-[#22C55E] hover:underline cursor-pointer whitespace-nowrap shrink-0"
+                  className="text-xs font-semibold text-[#4ADE80] hover:underline cursor-pointer whitespace-nowrap"
                 >
-                  Return to Auction →
+                  Back to auction
                 </button>
               )}
             </div>
           ) : (
-            <div className="flex items-center gap-1 p-1 bg-[#111922] border border-[#1F2B38] rounded-lg">
-              <button
-                type="button"
-                onClick={() => onChangeDataMode('OFFICIAL')}
-                className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                  dataMode === 'OFFICIAL'
-                    ? 'bg-[#D4AF37] text-[#0A0F14] font-semibold'
-                    : 'text-[#94A3B8] hover:text-white'
-                }`}
-              >
-                Official Data Purses
-              </button>
-              <button
-                type="button"
-                onClick={() => onChangeDataMode('CUSTOM_SIMULATOR')}
-                className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                  dataMode === 'CUSTOM_SIMULATOR'
-                    ? 'bg-[#16A34A] text-white font-semibold'
-                    : 'text-[#94A3B8] hover:text-white'
-                }`}
-              >
-                Custom Simulator Purses
-              </button>
-            </div>
+            <Tabs
+              ariaLabel="Purse dataset mode"
+              value={dataMode}
+              onChange={onChangeDataMode}
+              options={[
+                { value: 'OFFICIAL', label: 'Official purses' },
+                { value: 'CUSTOM_SIMULATOR', label: 'Custom purses' },
+              ]}
+            />
           )}
         </div>
       </div>
 
       {/* 10-Franchise Quick Switcher */}
-      <div className="bg-[#111922] border border-[#1F2B38] rounded-xl p-2 overflow-x-auto">
-        <div className="flex items-center gap-1.5 min-w-max">
+      <div className="bg-[#121923] border border-[#222E3E] rounded-xl p-2 overflow-x-auto">
+        <div className="flex items-center gap-1.5 min-w-max" role="tablist" aria-label="Select franchise">
           {allSummaries.map((f) => {
             const isSelected = f.code === activeSummary.code;
             return (
               <button
                 key={f.code}
                 type="button"
+                role="tab"
+                aria-selected={isSelected}
                 onClick={() => {
                   onSelectFranchise(f.code);
                   setTab('ALL');
                 }}
-                className={`flex items-center gap-2 px-3 py-2 rounded-lg text-left transition-colors whitespace-nowrap shrink-0 cursor-pointer border ${
+                className={`min-h-[48px] flex items-center gap-2.5 px-3 py-2 rounded-lg text-left transition-colors whitespace-nowrap shrink-0 cursor-pointer border ${
                   isSelected
-                    ? 'bg-[#17222E] border-[#D4AF37] text-white'
-                    : 'bg-transparent border-transparent text-[#94A3B8] hover:bg-[#0A0F14] hover:text-white'
+                    ? 'bg-[#182230] border-[#314258] text-[#F3F6FA]'
+                    : 'bg-transparent border-transparent text-[#A3B2C6] hover:bg-[#0E141D] hover:text-[#F3F6FA]'
                 }`}
               >
                 <FranchiseCrest
@@ -282,8 +276,8 @@ export function FranchiseSquadView({
                   size="sm"
                 />
                 <div>
-                  <div className="text-xs font-semibold leading-none">{f.code}</div>
-                  <div className="font-mono text-[11px] text-[#22C55E] tabular-nums mt-1">
+                  <div className="text-xs font-semibold leading-none text-[#F3F6FA]">{f.code}</div>
+                  <div className="font-mono text-[11px] text-[#8899AE] tabular-nums mt-1">
                     {formatINR(f.remainingPurseLakhs)} · {f.totalSquadSize}/{f.maxSquadSize}
                   </div>
                 </div>
@@ -293,335 +287,415 @@ export function FranchiseSquadView({
         </div>
       </div>
 
-      {/* Franchise Hero Header + 15-Metric Dashboard */}
-      <div className="bg-[#111922] border border-[#1F2B38] rounded-xl p-6 space-y-6">
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-6 pb-6 border-b border-[#1F2B38]">
-          <div className="flex items-center gap-4">
+      {/* Franchise Overview Surface (single elevation, zero nested cards) */}
+      <section className="bg-[#121923] border border-[#222E3E] rounded-xl overflow-hidden">
+        {/* Top Banner: Identity + 3 Primary Metrics */}
+        <div className="p-5 sm:p-6 flex flex-col lg:flex-row lg:items-center justify-between gap-6 border-b border-[#222E3E]">
+          <div className="flex items-center gap-4 min-w-0">
             <FranchiseCrest
               code={activeSummary.code}
               primaryColor={activeSummary.primaryColor}
               secondaryColor={activeSummary.secondaryColor}
               size="lg"
             />
-            <div>
-              <div className="text-xs font-medium text-[#D4AF37]">
+            <div className="min-w-0">
+              <div className="text-xs text-[#8899AE]">
                 {activeSummary.city} ·{' '}
-                {activeSummary.dataMode === 'OFFICIAL'
-                  ? 'Official IPL 2027 Purse Mode'
-                  : 'Custom Simulator Purse Mode'}
+                {activeSummary.dataMode === 'OFFICIAL' ? 'Official IPL 2027 purse' : 'Custom purse'}
               </div>
-              <h1 className="font-display text-3xl sm:text-4xl font-bold text-white leading-tight mt-0.5">
+              <h1 className="font-display text-3xl sm:text-4xl font-bold text-[#F3F6FA] tracking-tight leading-tight mt-0.5 truncate">
                 {activeSummary.name}
               </h1>
               {activeSummary.notes && (
-                <p className="text-xs text-[#94A3B8] mt-1 max-w-2xl">{activeSummary.notes}</p>
+                <p className="text-xs text-[#A3B2C6] mt-1 max-w-2xl leading-relaxed">
+                  {activeSummary.notes}
+                </p>
               )}
             </div>
           </div>
 
-          <div className="grid grid-cols-2 sm:grid-cols-3 gap-4 shrink-0">
-            <div className="bg-[#0A0F14] border border-[#1F2B38] rounded-lg px-4 py-3">
-              <div className="text-[11px] text-[#94A3B8]">Remaining Purse</div>
-              <div className="font-mono text-2xl font-bold text-[#22C55E] tabular-nums mt-0.5">
+          {/* 3 Key Figures divided by hairlines, not nested boxes */}
+          <div className="grid grid-cols-3 gap-4 sm:gap-6 lg:border-l lg:border-[#222E3E] lg:pl-6 shrink-0">
+            <div className="min-w-0">
+              <div className="text-[11px] text-[#8899AE]">Purse left</div>
+              <div className="font-mono text-lg sm:text-2xl font-bold text-[#F3F6FA] tabular-nums mt-0.5">
                 {formatINR(activeSummary.remainingPurseLakhs)}
               </div>
-              <div className="w-full h-1.5 bg-[#1F2B38] rounded-full mt-2 overflow-hidden">
+              <div className="w-full h-1 bg-[#222E3E] rounded-full mt-2 overflow-hidden">
                 <div
-                  className="h-full bg-[#22C55E]"
+                  className="h-full bg-[#15803D]"
                   style={{ width: `${purseRemainingPct}%` }}
                 />
               </div>
             </div>
 
-            <div className="bg-[#0A0F14] border border-[#1F2B38] rounded-lg px-4 py-3">
-              <div className="text-[11px] text-[#94A3B8]">Total Squad Size</div>
-              <div className="font-mono text-2xl font-bold text-white tabular-nums mt-0.5">
-                {activeSummary.totalSquadSize}{' '}
-                <span className="text-sm font-normal text-[#64748B]">
-                  / {activeSummary.maxSquadSize}
+            <div className="min-w-0">
+              <div className="text-[11px] text-[#8899AE]">Squad size</div>
+              <div className="font-mono text-lg sm:text-2xl font-bold text-[#F3F6FA] tabular-nums mt-0.5">
+                {activeSummary.totalSquadSize}
+                <span className="text-xs sm:text-sm font-normal text-[#8899AE]">
+                  /{activeSummary.maxSquadSize}
                 </span>
               </div>
-              <div className="w-full h-1.5 bg-[#1F2B38] rounded-full mt-2 overflow-hidden">
-                <div className="h-full bg-[#38BDF8]" style={{ width: `${squadFillPct}%` }} />
+              <div className="w-full h-1 bg-[#222E3E] rounded-full mt-2 overflow-hidden">
+                <div className="h-full bg-[#A3B2C6]" style={{ width: `${squadFillPct}%` }} />
               </div>
             </div>
 
-            <div className="bg-[#0A0F14] border border-[#1F2B38] rounded-lg px-4 py-3 col-span-2 sm:col-span-1">
-              <div className="text-[11px] text-[#94A3B8]">Overseas Slots Used</div>
-              <div className="font-mono text-2xl font-bold text-[#D4AF37] tabular-nums mt-0.5">
-                {activeSummary.overseasCount}{' '}
-                <span className="text-sm font-normal text-[#64748B]">
-                  / {activeSummary.maxOverseas}
+            <div className="min-w-0">
+              <div className="text-[11px] text-[#8899AE]">Overseas slots</div>
+              <div className="font-mono text-lg sm:text-2xl font-bold text-[#F3F6FA] tabular-nums mt-0.5">
+                {activeSummary.overseasCount}
+                <span className="text-xs sm:text-sm font-normal text-[#8899AE]">
+                  /{activeSummary.maxOverseas}
                 </span>
               </div>
-              <div className="w-full h-1.5 bg-[#1F2B38] rounded-full mt-2 overflow-hidden">
-                <div
-                  className="h-full bg-[#D4AF37]"
-                  style={{ width: `${overseasFillPct}%` }}
-                />
+              <div className="w-full h-1 bg-[#222E3E] rounded-full mt-2 overflow-hidden">
+                <div className="h-full bg-[#E0B341]" style={{ width: `${overseasFillPct}%` }} />
               </div>
             </div>
           </div>
         </div>
 
-        {/* Complete 15-Metric Breakdown Grid */}
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-          {/* Purse & Slot Accounting */}
-          <div className="lg:col-span-7 space-y-3">
-            <h2 className="text-xs font-semibold uppercase tracking-wider text-[#94A3B8]">
-              Purse &amp; Slot Breakdown
-            </h2>
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
-              <div className="bg-[#0A0F14] border border-[#1F2B38] rounded-lg p-3">
-                <div className="text-[11px] text-[#64748B]">Starting Purse</div>
-                <div className="font-mono text-base font-bold text-white tabular-nums mt-1">
-                  {formatINR(activeSummary.startingPurseLakhs)}
-                </div>
+        {/* Held Slot Notice (PBKS Marco Jansen) */}
+        {(activeSummary.heldSlots?.length ?? 0) > 0 && (
+          <div className="px-5 sm:px-6 py-3 bg-[#E0B341]/8 border-b border-[#222E3E] text-xs text-[#A3B2C6] space-y-1">
+            {activeSummary.heldSlots!.map((slot) => (
+              <div key={slot.id}>
+                <span className="font-semibold text-[#E0B341]">{slot.label}</span>
+                <span> — {slot.note}</span>
               </div>
-              <div className="bg-[#0A0F14] border border-[#1F2B38] rounded-lg p-3">
-                <div className="text-[11px] text-[#64748B]">Retained Spending</div>
-                <div className="font-mono text-sm font-semibold text-[#94A3B8] tabular-nums mt-1">
+            ))}
+          </div>
+        )}
+
+        {/* Two-Column Hairline Breakdown (zero nested boxes) */}
+        <div className="grid grid-cols-1 lg:grid-cols-2 divide-y lg:divide-y-0 lg:divide-x divide-[#222E3E]">
+          <div className="p-5 sm:p-6">
+            <h2 className="text-xs font-semibold text-[#8899AE] mb-3">Purse &amp; slot accounting</h2>
+            <dl className="grid grid-cols-2 sm:grid-cols-3 gap-x-6 gap-y-4">
+              <div>
+                <dt className="text-[11px] text-[#8899AE]">Starting purse</dt>
+                <dd className="font-mono text-sm font-semibold text-[#F3F6FA] tabular-nums mt-0.5">
+                  {formatINR(activeSummary.startingPurseLakhs)}
+                </dd>
+              </div>
+              <div>
+                <dt className="text-[11px] text-[#8899AE]">Retained spend</dt>
+                <dd className="font-mono text-sm text-[#A3B2C6] tabular-nums mt-0.5">
                   {activeSummary.retainedSpentLakhs !== null
                     ? formatINR(activeSummary.retainedSpentLakhs)
-                    : 'Not Disclosed'}
-                </div>
+                    : 'Undisclosed'}
+                </dd>
               </div>
-              <div className="bg-[#0A0F14] border border-[#1F2B38] rounded-lg p-3">
-                <div className="text-[11px] text-[#64748B]">Auction Spending</div>
-                <div className="font-mono text-base font-bold text-[#D4AF37] tabular-nums mt-1">
+              <div>
+                <dt className="text-[11px] text-[#8899AE]">Auction spend</dt>
+                <dd className="font-mono text-sm font-semibold text-[#E0B341] tabular-nums mt-0.5">
                   {activeSummary.auctionSpentLakhs > 0
                     ? formatINR(activeSummary.auctionSpentLakhs)
                     : '₹0 L'}
-                </div>
+                </dd>
               </div>
-              <div className="bg-[#0A0F14] border border-[#1F2B38] rounded-lg p-3">
-                <div className="text-[11px] text-[#64748B]">Total Auction Spend</div>
-                <div className="font-mono text-base font-bold text-white tabular-nums mt-1">
+              <div>
+                <dt className="text-[11px] text-[#8899AE]">Open squad slots</dt>
+                <dd className="font-mono text-sm font-semibold text-[#F3F6FA] tabular-nums mt-0.5">
+                  {activeSummary.availableSquadSlots}{' '}
+                  <span className="font-sans text-[11px] font-normal text-[#8899AE]">
+                    (min {rules.minSquadSize})
+                  </span>
+                </dd>
+              </div>
+              <div>
+                <dt className="text-[11px] text-[#8899AE]">Open overseas slots</dt>
+                <dd className="font-mono text-sm font-semibold text-[#F3F6FA] tabular-nums mt-0.5">
+                  {activeSummary.availableOverseasSlots}
+                </dd>
+              </div>
+              <div>
+                <dt className="text-[11px] text-[#8899AE]">Total spend</dt>
+                <dd className="font-mono text-sm font-semibold text-[#F3F6FA] tabular-nums mt-0.5">
                   {activeSummary.totalSpentLakhs > 0
                     ? formatINR(activeSummary.totalSpentLakhs)
                     : '₹0 L'}
-                </div>
+                </dd>
               </div>
-              <div className="bg-[#0A0F14] border border-[#1F2B38] rounded-lg p-3">
-                <div className="text-[11px] text-[#64748B]">Available Squad Slots</div>
-                <div className="font-mono text-base font-bold text-[#38BDF8] tabular-nums mt-1">
-                  {activeSummary.availableSquadSlots}{' '}
-                  <span className="text-xs font-normal text-[#64748B]">
-                    (min {rules.minSquadSize})
-                  </span>
-                </div>
-              </div>
-              <div className="bg-[#0A0F14] border border-[#1F2B38] rounded-lg p-3">
-                <div className="text-[11px] text-[#64748B]">Available Overseas Slots</div>
-                <div className="font-mono text-base font-bold text-[#D4AF37] tabular-nums mt-1">
-                  {activeSummary.availableOverseasSlots}
-                </div>
-              </div>
-            </div>
+            </dl>
           </div>
 
-          {/* Squad Composition & Role Counts */}
-          <div className="lg:col-span-5 space-y-3">
-            <h2 className="text-xs font-semibold uppercase tracking-wider text-[#94A3B8]">
-              Squad Composition
-            </h2>
-            <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-2 gap-3">
-              <div className="bg-[#0A0F14] border border-[#1F2B38] rounded-lg p-3 flex items-center justify-between">
-                <span className="text-xs text-[#94A3B8]">Retained / Auction</span>
-                <span className="font-mono text-sm font-bold text-white tabular-nums">
+          <div className="p-5 sm:p-6">
+            <h2 className="text-xs font-semibold text-[#8899AE] mb-3">Squad balance</h2>
+            <dl className="grid grid-cols-2 sm:grid-cols-3 gap-x-6 gap-y-4">
+              <div>
+                <dt className="text-[11px] text-[#8899AE]">Retained / Auction</dt>
+                <dd className="font-mono text-sm font-semibold text-[#F3F6FA] tabular-nums mt-0.5">
                   {activeSummary.retainedCount} / {activeSummary.auctionPurchasedCount}
-                </span>
+                </dd>
               </div>
-              <div className="bg-[#0A0F14] border border-[#1F2B38] rounded-lg p-3 flex items-center justify-between">
-                <span className="text-xs text-[#94A3B8]">Indian / Overseas</span>
-                <span className="font-mono text-sm font-bold text-white tabular-nums">
-                  {activeSummary.indianCount} /{' '}
-                  <span className="text-[#D4AF37]">{activeSummary.overseasCount}</span>
-                </span>
+              <div>
+                <dt className="text-[11px] text-[#8899AE]">Indian / Overseas</dt>
+                <dd className="font-mono text-sm font-semibold text-[#F3F6FA] tabular-nums mt-0.5">
+                  {activeSummary.indianCount} / {activeSummary.overseasCount}
+                </dd>
               </div>
-              <div className="bg-[#0A0F14] border border-[#1F2B38] rounded-lg p-3 flex items-center justify-between">
-                <span className="text-xs text-[#94A3B8]">Batters</span>
-                <span className="font-mono text-sm font-bold text-white tabular-nums">
+              <div>
+                <dt className="text-[11px] text-[#8899AE]">Batters</dt>
+                <dd className="font-mono text-sm font-semibold text-[#F3F6FA] tabular-nums mt-0.5">
                   {activeSummary.battersCount}
-                </span>
+                </dd>
               </div>
-              <div className="bg-[#0A0F14] border border-[#1F2B38] rounded-lg p-3 flex items-center justify-between">
-                <span className="text-xs text-[#94A3B8]">Bowlers</span>
-                <span className="font-mono text-sm font-bold text-white tabular-nums">
+              <div>
+                <dt className="text-[11px] text-[#8899AE]">Bowlers</dt>
+                <dd className="font-mono text-sm font-semibold text-[#F3F6FA] tabular-nums mt-0.5">
                   {activeSummary.bowlersCount}
-                </span>
+                </dd>
               </div>
-              <div className="bg-[#0A0F14] border border-[#1F2B38] rounded-lg p-3 flex items-center justify-between">
-                <span className="text-xs text-[#94A3B8]">All-Rounders</span>
-                <span className="font-mono text-sm font-bold text-white tabular-nums">
+              <div>
+                <dt className="text-[11px] text-[#8899AE]">All-rounders</dt>
+                <dd className="font-mono text-sm font-semibold text-[#F3F6FA] tabular-nums mt-0.5">
                   {activeSummary.allRoundersCount}
-                </span>
+                </dd>
               </div>
-              <div className="bg-[#0A0F14] border border-[#1F2B38] rounded-lg p-3 flex items-center justify-between">
-                <span className="text-xs text-[#94A3B8]">Wicketkeepers</span>
-                <span className="font-mono text-sm font-bold text-white tabular-nums">
+              <div>
+                <dt className="text-[11px] text-[#8899AE]">Wicketkeepers</dt>
+                <dd className="font-mono text-sm font-semibold text-[#F3F6FA] tabular-nums mt-0.5">
                   {activeSummary.wicketkeepersCount}
-                </span>
+                </dd>
               </div>
-            </div>
+            </dl>
           </div>
         </div>
-      </div>
+      </section>
 
-      {/* Squad Roster Tabs & Table */}
-      <div className="bg-[#111922] border border-[#1F2B38] rounded-xl overflow-hidden">
-        <div className="px-6 py-4 border-b border-[#1F2B38] flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div className="flex items-center gap-1 p-1 bg-[#0A0F14] border border-[#1F2B38] rounded-lg w-fit">
-            <button
-              type="button"
-              onClick={() => setTab('ALL')}
-              className={`px-3.5 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                tab === 'ALL'
-                  ? 'bg-[#16A34A] text-white font-semibold'
-                  : 'text-[#94A3B8] hover:text-white'
-              }`}
-            >
-              All Players ({activeSummary.totalSquadSize})
-            </button>
-            <button
-              type="button"
-              onClick={() => setTab('RETAINED')}
-              className={`px-3.5 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                tab === 'RETAINED'
-                  ? 'bg-[#16A34A] text-white font-semibold'
-                  : 'text-[#94A3B8] hover:text-white'
-              }`}
-            >
-              Retained Players ({activeSummary.retainedCount})
-            </button>
-            <button
-              type="button"
-              onClick={() => setTab('AUCTION')}
-              className={`px-3.5 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                tab === 'AUCTION'
-                  ? 'bg-[#16A34A] text-white font-semibold'
-                  : 'text-[#94A3B8] hover:text-white'
-              }`}
-            >
-              Auction Purchases ({activeSummary.auctionPurchasedCount})
-            </button>
+      {/* Squad Roster Surface */}
+      <section className="bg-[#121923] border border-[#222E3E] rounded-xl overflow-hidden">
+        <div className="px-4 sm:px-6 py-4 border-b border-[#222E3E] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="overflow-x-auto max-w-full">
+            <Tabs
+              ariaLabel="Filter squad players"
+              value={tab}
+              onChange={setTab}
+              options={[
+                { value: 'ALL', label: `All playable (${activeSummary.players.length})` },
+                { value: 'RETAINED', label: `Retained (${activeSummary.retainedCount})` },
+                { value: 'AUCTION', label: `Auction buys (${activeSummary.auctionPurchasedCount})` },
+              ]}
+            />
           </div>
 
-          <div className="flex items-center gap-2 text-xs text-[#94A3B8]">
-            <ShieldCheck className="w-4 h-4 text-[#22C55E] shrink-0" />
-            <span>Click any player row to inspect their complete cricket profile</span>
-          </div>
+          <span className="text-xs text-[#8899AE]">
+            Select any player to view full cricket profile
+          </span>
         </div>
 
         {visiblePlayers.length === 0 ? (
-          <div className="p-12 text-center">
-            <Users className="w-8 h-8 text-[#64748B] mx-auto mb-3" />
-            <p className="text-sm font-medium text-white">
-              {tab === 'AUCTION'
-                ? `No auction purchases yet for ${activeSummary.name}`
-                : 'No players in this tab'}
-            </p>
-            <p className="text-xs text-[#94A3B8] mt-1.5 max-w-md mx-auto">
-              {tab === 'AUCTION'
-                ? 'Start or join a live auction room. Players won by this franchise during bidding appear here automatically and deduct from the remaining purse.'
-                : 'Try switching tabs above to view other squad members.'}
-            </p>
+          <div className="p-6">
+            <EmptyState
+              className="border-0 bg-transparent"
+              icon={<Users className="w-8 h-8 text-[#8899AE]" aria-hidden="true" />}
+              title={
+                tab === 'AUCTION'
+                  ? `No auction buys yet for ${activeSummary.name}`
+                  : 'No players in this view'
+              }
+              description={
+                tab === 'AUCTION'
+                  ? 'Start or join an auction room. Players bought by this franchise appear here automatically and deduct from the remaining purse.'
+                  : 'Switch tabs above to inspect other squad members.'
+              }
+            />
           </div>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse">
-              <thead>
-                <tr className="border-b border-[#1F2B38] bg-[#0E151D] text-[11px] font-semibold uppercase tracking-wider text-[#94A3B8]">
-                  <th className="py-3 px-4">Player</th>
-                  <th className="py-3 px-4">Category</th>
-                  <th className="py-3 px-4">Nationality</th>
-                  <th className="py-3 px-4">Batting Hand</th>
-                  <th className="py-3 px-4">Bowling Style</th>
-                  <th className="py-3 px-4">Status</th>
-                  <th className="py-3 px-4 text-right">Price</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[#1F2B38] text-sm">
-                {visiblePlayers.map((entry) => {
-                  const category = formatStandardCategory(entry.role, entry.officialSpecialism);
-                  const batting = formatCricketStyle(entry.battingStyle);
-                  const bowling = formatCricketStyle(entry.bowlingStyle);
-                  const isAuction = entry.acquiredVia === 'AUCTION';
+          <>
+            {/* Desktop Table (md+) */}
+            <div className="hidden md:block overflow-x-auto">
+              <table className="w-full text-left border-collapse">
+                <thead>
+                  <tr className="border-b border-[#222E3E] bg-[#0E141D] text-xs font-medium text-[#8899AE]">
+                    <th className="py-3 px-5">Player</th>
+                    <th className="py-3 px-4">Role</th>
+                    <th className="py-3 px-4">Origin</th>
+                    <th className="py-3 px-4">Batting</th>
+                    <th className="py-3 px-4">Bowling</th>
+                    <th className="py-3 px-4">Acquired</th>
+                    <th className="py-3 px-5 text-right">Price</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#222E3E] text-sm">
+                  {visiblePlayers.map((entry) => {
+                    const category = formatStandardCategory(entry.role, entry.officialSpecialism);
+                    const batting = formatCricketStyle(entry.battingStyle);
+                    const bowling = formatCricketStyle(entry.bowlingStyle);
+                    const isAuction = entry.acquiredVia === 'AUCTION';
 
-                  return (
-                    <tr
-                      key={entry.playerId}
-                      onClick={() => setSelectedEntry(entry)}
-                      className="hover:bg-[#17222E] transition-colors cursor-pointer"
-                    >
-                      <td className="py-3 px-4">
-                        <div className="flex items-center gap-3">
-                          <img
-                            src={entry.imageUrl}
-                            alt={entry.playerName}
-                            referrerPolicy="no-referrer"
-                            className="w-9 h-9 rounded-lg object-cover bg-[#0A0F14] border border-[#1F2B38] shrink-0"
-                          />
-                          <div className="min-w-0">
-                            <div className="font-medium text-white truncate">
-                              {entry.playerName}
+                    return (
+                      <tr
+                        key={entry.playerId}
+                        onClick={() => setSelectedEntry(entry)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' || e.key === ' ') {
+                            e.preventDefault();
+                            setSelectedEntry(entry);
+                          }
+                        }}
+                        tabIndex={0}
+                        className="hover:bg-[#182230] focus:bg-[#182230] focus:outline-none transition-colors cursor-pointer"
+                      >
+                        <td className="py-3 px-5">
+                          <div className="flex items-center gap-3">
+                            <div className="w-9 h-9 rounded-lg overflow-hidden shrink-0 border border-[#222E3E]">
+                              <PlayerAvatar
+                                name={entry.playerName}
+                                imageUrl={entry.imageUrl}
+                                role={entry.role}
+                              />
                             </div>
-                            <div className="text-xs text-[#64748B]">
-                              {entry.cappedStatus && entry.cappedStatus !== 'Not Specified'
-                                ? entry.cappedStatus
-                                : 'Profile Verified'}
-                              {entry.tradedPlayer ? ' · Traded In' : ''}
+                            <div className="min-w-0">
+                              <div className="font-semibold text-[#F3F6FA] truncate">
+                                {entry.playerName}
+                              </div>
+                              <div className="text-xs text-[#8899AE]">
+                                {entry.cappedStatus && entry.cappedStatus !== 'Not Specified'
+                                  ? entry.cappedStatus
+                                  : 'Squad player'}
+                                {entry.tradedPlayer ? ' · Traded' : ''}
+                              </div>
                             </div>
                           </div>
-                        </div>
-                      </td>
-                      <td className="py-3 px-4">
-                        <span className="text-xs font-semibold text-[#D4AF37] whitespace-nowrap">
+                        </td>
+                        <td className="py-3 px-4 text-xs font-medium text-[#A3B2C6] whitespace-nowrap">
                           {category}
-                        </span>
-                      </td>
-                      <td className="py-3 px-4 text-xs text-[#CBD5E1] whitespace-nowrap">
-                        {entry.country}{' '}
-                        <span className={entry.isOverseas ? 'text-[#D4AF37]' : 'text-[#64748B]'}>
-                          · {entry.isOverseas ? 'Overseas' : 'Indian'}
-                        </span>
-                      </td>
-                      <td className="py-3 px-4 text-xs text-[#CBD5E1] whitespace-nowrap">
-                        {batting}
-                      </td>
-                      <td className="py-3 px-4 text-xs text-[#94A3B8] whitespace-nowrap">
-                        {bowling}
-                      </td>
-                      <td className="py-3 px-4 text-xs font-semibold whitespace-nowrap">
-                        {isAuction ? (
-                          <span className="text-[#22C55E]">AUCTION BUY</span>
-                        ) : entry.tradedPlayer ? (
-                          <span className="text-[#38BDF8]">RETAINED · TRADED</span>
-                        ) : (
-                          <span className="text-[#38BDF8]">RETAINED</span>
-                        )}
-                      </td>
-                      <td className="py-3 px-4 text-right font-mono text-xs whitespace-nowrap tabular-nums">
+                        </td>
+                        <td className="py-3 px-4 text-xs text-[#A3B2C6] whitespace-nowrap">
+                          {entry.country} ·{' '}
+                          <span className={entry.isOverseas ? 'text-[#F3F6FA]' : 'text-[#8899AE]'}>
+                            {entry.isOverseas ? 'Overseas' : 'Indian'}
+                          </span>
+                        </td>
+                        <td className="py-3 px-4 text-xs text-[#A3B2C6] whitespace-nowrap">
+                          {batting}
+                        </td>
+                        <td className="py-3 px-4 text-xs text-[#8899AE] whitespace-nowrap">
+                          {bowling}
+                        </td>
+                        <td className="py-3 px-4 text-xs font-medium whitespace-nowrap">
+                          {isAuction ? (
+                            <span className="text-[#E0B341]">Auction buy</span>
+                          ) : entry.tradedPlayer ? (
+                            <span className="text-[#38BDF8]">Retained · traded</span>
+                          ) : (
+                            <span className="text-[#38BDF8]">Retained</span>
+                          )}
+                        </td>
+                        <td className="py-3 px-5 text-right font-mono text-xs whitespace-nowrap tabular-nums">
+                          {isAuction && entry.purchasePriceLakhs ? (
+                            <span className="text-[#E0B341] font-semibold">
+                              {formatINR(entry.purchasePriceLakhs)}
+                            </span>
+                          ) : entry.purchasePriceLakhs && entry.purchasePriceLakhs > 0 ? (
+                            <span className="text-[#F3F6FA] font-semibold">
+                              {formatINR(entry.purchasePriceLakhs)}
+                            </span>
+                          ) : (
+                            <span className="text-[#8899AE] font-sans">Undisclosed</span>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })}
+
+                  {tab !== 'AUCTION' &&
+                    (activeSummary.heldSlots ?? []).map((slot) => (
+                      <tr key={slot.id} className="bg-[#0E141D]">
+                        <td className="py-3 px-5" colSpan={5}>
+                          <div className="text-xs font-semibold text-[#E0B341]">{slot.label}</div>
+                          <div className="text-[11px] text-[#8899AE] mt-0.5 leading-relaxed">
+                            {slot.note}
+                          </div>
+                        </td>
+                        <td className="py-3 px-4 text-xs font-medium whitespace-nowrap text-[#E0B341]">
+                          Held slot · {slot.isOverseas ? 'Overseas' : 'Indian'}
+                        </td>
+                        <td className="py-3 px-5 text-right text-xs text-[#8899AE] whitespace-nowrap">
+                          Non-playable
+                        </td>
+                      </tr>
+                    ))}
+                </tbody>
+              </table>
+            </div>
+
+            {/* Mobile Stacked Roster (<md, 375px safe) */}
+            <div className="md:hidden divide-y divide-[#222E3E]">
+              {visiblePlayers.map((entry) => {
+                const category = formatStandardCategory(entry.role, entry.officialSpecialism);
+                const isAuction = entry.acquiredVia === 'AUCTION';
+
+                return (
+                  <button
+                    key={entry.playerId}
+                    type="button"
+                    onClick={() => setSelectedEntry(entry)}
+                    className="w-full text-left px-4 py-3.5 hover:bg-[#182230] transition-colors flex items-center justify-between gap-3 cursor-pointer"
+                  >
+                    <div className="flex items-center gap-3 min-w-0">
+                      <div className="w-10 h-10 rounded-lg overflow-hidden shrink-0 border border-[#222E3E]">
+                        <PlayerAvatar
+                          name={entry.playerName}
+                          imageUrl={entry.imageUrl}
+                          role={entry.role}
+                        />
+                      </div>
+                      <div className="min-w-0">
+                        <div className="text-sm font-semibold text-[#F3F6FA] truncate">
+                          {entry.playerName}
+                        </div>
+                        <div className="text-xs text-[#8899AE] truncate mt-0.5">
+                          {category} · {entry.country}
+                          {entry.isOverseas ? ' · OS' : ''}
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="text-right shrink-0">
+                      <div className="font-mono text-xs font-semibold tabular-nums">
                         {isAuction && entry.purchasePriceLakhs ? (
-                          <span className="text-[#22C55E] font-bold">
+                          <span className="text-[#E0B341]">
                             {formatINR(entry.purchasePriceLakhs)}
                           </span>
                         ) : entry.purchasePriceLakhs && entry.purchasePriceLakhs > 0 ? (
-                          <span className="text-white font-semibold">
+                          <span className="text-[#F3F6FA]">
                             {formatINR(entry.purchasePriceLakhs)}
                           </span>
                         ) : (
-                          <span className="text-[#64748B]">Not Disclosed</span>
+                          <span className="text-[#8899AE] font-sans font-normal">Undisclosed</span>
                         )}
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
+                      </div>
+                      <div
+                        className={`text-[11px] mt-0.5 ${
+                          isAuction ? 'text-[#E0B341]' : 'text-[#38BDF8]'
+                        }`}
+                      >
+                        {isAuction ? 'Auction buy' : entry.tradedPlayer ? 'Traded' : 'Retained'}
+                      </div>
+                    </div>
+                  </button>
+                );
+              })}
+
+              {tab !== 'AUCTION' &&
+                (activeSummary.heldSlots ?? []).map((slot) => (
+                  <div key={slot.id} className="px-4 py-3.5 bg-[#0E141D] space-y-1">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-semibold text-[#E0B341]">{slot.label}</span>
+                      <span className="text-[11px] text-[#8899AE]">Non-playable</span>
+                    </div>
+                    <p className="text-[11px] text-[#8899AE] leading-relaxed">{slot.note}</p>
+                  </div>
+                ))}
+            </div>
+          </>
         )}
-      </div>
+      </section>
 
       {/* Player Profile Modal */}
       {selectedEntry && (

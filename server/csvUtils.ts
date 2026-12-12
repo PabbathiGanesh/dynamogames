@@ -5,6 +5,7 @@ import type {
   PlayerAuctionStatus,
   PlayerRole,
 } from '../src/shared/types.ts';
+import { getHeldSlotShortNote } from '../src/shared/types.ts';
 
 const VALID_ROLES: PlayerRole[] = [
   'Batter',
@@ -532,10 +533,12 @@ export function completedAuctionToCsv(auction: CompletedAuctionDetail): string {
     'Batting Rating',
     'Bowling Rating',
     'Fielding Rating',
+    'Franchise Slot Note',
   ];
 
   const lines = [headers.join(',')];
   for (const franchise of Object.values(auction.franchises)) {
+    const slotNote = getHeldSlotShortNote(franchise.heldSlots, franchise.heldSquadSlots) || '';
     for (const p of franchise.squad) {
       lines.push(
         [
@@ -553,6 +556,7 @@ export function completedAuctionToCsv(auction: CompletedAuctionDetail): string {
           p.battingRating,
           p.bowlingRating,
           p.fieldingRating,
+          slotNote,
         ]
           .map(escapeCsvCell)
           .join(',')
@@ -577,6 +581,7 @@ export function completedAuctionToCsv(auction: CompletedAuctionDetail): string {
         u.battingRating,
         u.bowlingRating,
         u.fieldingRating,
+        '',
       ]
         .map(escapeCsvCell)
         .join(',')

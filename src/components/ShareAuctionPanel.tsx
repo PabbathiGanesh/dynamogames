@@ -1,6 +1,5 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { createPortal } from 'react-dom';
-import { Check, Copy, Download, Link2, Share2, X } from 'lucide-react';
+import { useCallback, useMemo, useState } from 'react';
+import { Check, Copy, Download, Link2, Share2 } from 'lucide-react';
 import type { FranchiseRoomState } from '../shared/types.ts';
 import { getSiteUrl } from '../config/social.ts';
 import {
@@ -13,8 +12,8 @@ import {
   isNativeShareSupported,
   shareOrDownloadSquadCard,
 } from '../lib/shareAuction.ts';
-import { FranchiseCrest } from './FranchiseCrest.tsx';
 import { SocialLinks } from './SocialLinks.tsx';
+import { Button, Modal } from './ui/index.ts';
 
 interface ShareAuctionPanelProps {
   franchise: FranchiseRoomState;
@@ -50,18 +49,6 @@ export function ShareAuctionPanel({
   );
   const nativeShareAvailable = useMemo(() => isNativeShareSupported(), []);
 
-  useEffect(() => {
-    if (!open) return;
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.stopPropagation();
-        setOpen(false);
-      }
-    };
-    document.addEventListener('keydown', handleKeyDown);
-    return () => document.removeEventListener('keydown', handleKeyDown);
-  }, [open]);
-
   const handleCopy = useCallback(async (kind: 'text' | 'link', content: string) => {
     const ok = await copyToClipboard(content);
     if (ok) {
@@ -93,9 +80,9 @@ export function ShareAuctionPanel({
     try {
       const outcome = await shareOrDownloadSquadCard(franchise, siteUrl);
       if (outcome === 'shared') {
-        setCardNotice('Squad card shared! Ready for Instagram Stories or WhatsApp Status.');
+        setCardNotice('Squad card shared — ready for Instagram Stories or WhatsApp Status.');
       } else if (outcome === 'downloaded') {
-        setCardNotice('Squad card downloaded (1080×1920 PNG) — ready to post on Instagram Stories.');
+        setCardNotice('Squad card downloaded (1080×1920 PNG) — ready for Stories or Status.');
       }
     } catch (err) {
       setCardError(
@@ -106,196 +93,153 @@ export function ShareAuctionPanel({
     }
   }, [cardBusy, franchise, siteUrl]);
 
-  const triggerClasses =
-    buttonVariant === 'primary'
-      ? 'inline-flex items-center justify-center gap-2 px-5 py-3 text-sm font-semibold text-white bg-[#16A34A] hover:bg-[#15803D] rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer'
-      : 'inline-flex items-center justify-center gap-2 px-4 py-2.5 text-xs font-semibold text-white bg-[#16A34A] hover:bg-[#15803D] rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer';
-
   return (
     <>
-      <button
-        type="button"
+      <Button
+        variant="primary"
+        size={buttonVariant === 'primary' ? 'lg' : 'md'}
         onClick={() => {
           setCardNotice(null);
           setCardError(null);
           setOpen(true);
         }}
-        className={`${triggerClasses} ${className}`}
+        className={className}
       >
-        <Share2 className="w-4 h-4 shrink-0" />
+        <Share2 className="w-4 h-4 shrink-0" aria-hidden="true" />
         <span>{buttonLabel}</span>
-      </button>
+      </Button>
 
-      {open &&
-        typeof document !== 'undefined' &&
-        createPortal(
-          <div
-            className="fixed inset-0 z-50 bg-black/70 backdrop-blur-xs flex items-end sm:items-center justify-center p-3 sm:p-6"
-            onClick={() => setOpen(false)}
-          >
-            <div
-              role="dialog"
-              aria-modal="true"
-              aria-label={`Share ${franchise.name} auction results`}
-              onClick={(e) => e.stopPropagation()}
-              className="w-full max-w-[540px] max-h-[90vh] overflow-y-auto bg-[#111922] border border-[#263445] rounded-2xl p-5 sm:p-6 shadow-2xl space-y-5 text-left"
-            >
-              {/* Modal Header */}
-              <div className="flex items-start justify-between gap-3 pb-4 border-b border-[#1F2B38]">
-                <div className="flex items-center gap-3 min-w-0">
-                  <FranchiseCrest
-                    code={franchise.code}
-                    primaryColor={franchise.primaryColor}
-                    secondaryColor={franchise.secondaryColor}
-                    size="md"
-                  />
-                  <div className="min-w-0">
-                    <h2 className="font-display text-xl sm:text-2xl font-bold text-white truncate">
-                      Share My Auction
-                    </h2>
-                    <p className="text-xs text-[#94A3B8] truncate">
-                      {franchise.name} · {franchise.squad.length} players
-                    </p>
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setOpen(false)}
-                  aria-label="Close share dialog"
-                  className="p-2 text-[#94A3B8] hover:text-white bg-[#17222E] hover:bg-[#1F2E3D] rounded-lg transition-colors shrink-0 cursor-pointer"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
+      <Modal
+        open={open}
+        onClose={() => setOpen(false)}
+        title="Share my auction"
+        subtitle={`${franchise.name} · ${franchise.squad.length} players`}
+        maxWidthClass="max-w-[540px]"
+      >
+        <div className="space-y-5">
+          {/* Message Preview */}
+          <div className="space-y-1.5">
+            <div className="text-xs font-medium text-[#8899AE]">Share message</div>
+            <pre className="whitespace-pre-wrap break-words font-sans text-xs sm:text-sm leading-relaxed text-[#F3F6FA] bg-[#0B1017] border border-[#222E3E] rounded-xl p-3.5">
+              {shareMessage}
+            </pre>
+          </div>
 
-              {/* Message Preview */}
-              <div className="space-y-1.5">
-                <div className="text-xs font-medium text-[#94A3B8]">Share message</div>
-                <pre className="whitespace-pre-wrap break-words font-sans text-xs sm:text-sm leading-relaxed text-[#E2E8F0] bg-[#0A0F14] border border-[#1F2B38] rounded-xl p-3.5">
-                  {shareMessage}
-                </pre>
-              </div>
+          {/* Native Mobile Share CTA (when browser supports navigator.share) */}
+          {nativeShareAvailable && (
+            <Button variant="primary" size="md" fullWidth onClick={handleNativeShare}>
+              <Share2 className="w-4 h-4" aria-hidden="true" />
+              <span>Share</span>
+            </Button>
+          )}
 
-              {/* Native Mobile Share CTA (when browser supports navigator.share) */}
-              {nativeShareAvailable && (
-                <button
-                  type="button"
-                  onClick={handleNativeShare}
-                  className="w-full inline-flex items-center justify-center gap-2 px-4 py-3 text-sm font-semibold text-white bg-[#16A34A] hover:bg-[#15803D] rounded-xl transition-colors cursor-pointer"
-                >
-                  <Share2 className="w-4 h-4" />
-                  <span>Share</span>
-                </button>
-              )}
-
-              {/* Direct Platform Share Links */}
-              <div className="space-y-2">
-                <div className="text-xs font-medium text-[#94A3B8]">Share on</div>
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-                  <a
-                    href={whatsAppUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center justify-center gap-2 px-3 py-2.5 text-xs font-semibold text-[#22C55E] bg-[#16A34A]/10 hover:bg-[#16A34A]/20 border border-[#16A34A]/35 rounded-lg transition-colors whitespace-nowrap"
-                  >
-                    <span>WhatsApp</span>
-                  </a>
-                  <a
-                    href={twitterUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center justify-center gap-2 px-3 py-2.5 text-xs font-semibold text-white bg-[#17222E] hover:bg-[#1F2E3D] border border-[#2B3B4E] rounded-lg transition-colors whitespace-nowrap"
-                  >
-                    <span>X / Twitter</span>
-                  </a>
-                  <a
-                    href={facebookUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center justify-center gap-2 px-3 py-2.5 text-xs font-semibold text-[#60A5FA] bg-[#2563EB]/10 hover:bg-[#2563EB]/20 border border-[#2563EB]/35 rounded-lg transition-colors whitespace-nowrap"
-                  >
-                    <span>Facebook</span>
-                  </a>
-                  <a
-                    href={telegramUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center justify-center gap-2 px-3 py-2.5 text-xs font-semibold text-[#38BDF8] bg-[#0284C7]/10 hover:bg-[#0284C7]/20 border border-[#0284C7]/35 rounded-lg transition-colors whitespace-nowrap"
-                  >
-                    <span>Telegram</span>
-                  </a>
-                </div>
-              </div>
-
-              {/* Copy Text & Copy Link */}
-              <div className="grid grid-cols-2 gap-2.5">
-                <button
-                  type="button"
-                  onClick={() => handleCopy('text', shareMessage)}
-                  className="inline-flex items-center justify-center gap-2 px-3.5 py-2.5 text-xs font-semibold text-white bg-[#0A0F14] hover:bg-[#17222E] border border-[#1F2B38] hover:border-[#2B3B4E] rounded-lg transition-colors cursor-pointer whitespace-nowrap"
-                >
-                  {copiedState === 'text' ? (
-                    <>
-                      <Check className="w-3.5 h-3.5 text-[#22C55E]" />
-                      <span className="text-[#22C55E]">Copied!</span>
-                    </>
-                  ) : (
-                    <>
-                      <Copy className="w-3.5 h-3.5 text-[#94A3B8]" />
-                      <span>Copy text</span>
-                    </>
-                  )}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleCopy('link', siteUrl)}
-                  className="inline-flex items-center justify-center gap-2 px-3.5 py-2.5 text-xs font-semibold text-white bg-[#0A0F14] hover:bg-[#17222E] border border-[#1F2B38] hover:border-[#2B3B4E] rounded-lg transition-colors cursor-pointer whitespace-nowrap"
-                >
-                  {copiedState === 'link' ? (
-                    <>
-                      <Check className="w-3.5 h-3.5 text-[#22C55E]" />
-                      <span className="text-[#22C55E]">Copied!</span>
-                    </>
-                  ) : (
-                    <>
-                      <Link2 className="w-3.5 h-3.5 text-[#94A3B8]" />
-                      <span>Copy link</span>
-                    </>
-                  )}
-                </button>
-              </div>
-
-              {/* Instagram Stories Squad Card (1080x1920 PNG) */}
-              <div className="pt-4 border-t border-[#1F2B38] space-y-2.5">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs font-medium text-[#CBD5E1]">
-                    Instagram Stories &amp; WhatsApp Status
-                  </span>
-                  <span className="text-[11px] font-mono text-[#64748B]">1080×1920 PNG</span>
-                </div>
-                <button
-                  type="button"
-                  disabled={cardBusy}
-                  onClick={handleDownloadSquadCard}
-                  className="w-full inline-flex items-center justify-center gap-2 px-4 py-3 text-sm font-semibold text-[#0A0F14] bg-[#D4AF37] hover:bg-[#EAB308] disabled:opacity-60 rounded-xl transition-colors cursor-pointer disabled:cursor-wait"
-                >
-                  <Download className="w-4 h-4 shrink-0" />
-                  <span>{cardBusy ? 'Creating squad card...' : 'Download squad card'}</span>
-                </button>
-                {cardNotice && (
-                  <p className="text-xs text-[#22C55E] leading-relaxed">{cardNotice}</p>
-                )}
-                {cardError && (
-                  <p className="text-xs text-[#F87171] leading-relaxed">{cardError}</p>
-                )}
-              </div>
-
-              {/* Join Our Community (auto-hidden if placeholders are unconfigured) */}
-              <SocialLinks variant="results" className="pt-4 border-t border-[#1F2B38]" />
+          {/* Direct Platform Share Links */}
+          <div className="space-y-2">
+            <div className="text-xs font-medium text-[#8899AE]">Share on</div>
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+              <a
+                href={whatsAppUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="min-h-[44px] inline-flex items-center justify-center px-3 py-2 text-xs font-semibold text-[#F3F6FA] bg-[#182230] hover:bg-[#223044] border border-[#314258] rounded-[10px] transition-colors whitespace-nowrap"
+              >
+                WhatsApp
+              </a>
+              <a
+                href={twitterUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="min-h-[44px] inline-flex items-center justify-center px-3 py-2 text-xs font-semibold text-[#F3F6FA] bg-[#182230] hover:bg-[#223044] border border-[#314258] rounded-[10px] transition-colors whitespace-nowrap"
+              >
+                X / Twitter
+              </a>
+              <a
+                href={facebookUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="min-h-[44px] inline-flex items-center justify-center px-3 py-2 text-xs font-semibold text-[#F3F6FA] bg-[#182230] hover:bg-[#223044] border border-[#314258] rounded-[10px] transition-colors whitespace-nowrap"
+              >
+                Facebook
+              </a>
+              <a
+                href={telegramUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="min-h-[44px] inline-flex items-center justify-center px-3 py-2 text-xs font-semibold text-[#F3F6FA] bg-[#182230] hover:bg-[#223044] border border-[#314258] rounded-[10px] transition-colors whitespace-nowrap"
+              >
+                Telegram
+              </a>
             </div>
-          </div>,
-          document.body
-        )}
+          </div>
+
+          {/* Copy Text & Copy Link */}
+          <div className="grid grid-cols-2 gap-2.5">
+            <Button
+              variant="secondary"
+              size="md"
+              onClick={() => handleCopy('text', shareMessage)}
+            >
+              {copiedState === 'text' ? (
+                <>
+                  <Check className="w-4 h-4 text-[#4ADE80]" aria-hidden="true" />
+                  <span className="text-[#4ADE80]">Copied!</span>
+                </>
+              ) : (
+                <>
+                  <Copy className="w-4 h-4 text-[#A3B2C6]" aria-hidden="true" />
+                  <span>Copy text</span>
+                </>
+              )}
+            </Button>
+            <Button
+              variant="secondary"
+              size="md"
+              onClick={() => handleCopy('link', siteUrl)}
+            >
+              {copiedState === 'link' ? (
+                <>
+                  <Check className="w-4 h-4 text-[#4ADE80]" aria-hidden="true" />
+                  <span className="text-[#4ADE80]">Copied!</span>
+                </>
+              ) : (
+                <>
+                  <Link2 className="w-4 h-4 text-[#A3B2C6]" aria-hidden="true" />
+                  <span>Copy link</span>
+                </>
+              )}
+            </Button>
+          </div>
+
+          {/* Instagram Stories Squad Card (1080x1920 PNG) */}
+          <div className="pt-4 border-t border-[#222E3E] space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-medium text-[#A3B2C6]">
+                Instagram Stories &amp; WhatsApp Status
+              </span>
+              <span className="text-[11px] font-mono text-[#8899AE]">1080×1920 PNG</span>
+            </div>
+            <Button
+              variant="accent"
+              size="md"
+              fullWidth
+              loading={cardBusy}
+              onClick={handleDownloadSquadCard}
+            >
+              <Download className="w-4 h-4 shrink-0" aria-hidden="true" />
+              <span>{cardBusy ? 'Creating squad card…' : 'Download squad card'}</span>
+            </Button>
+            {cardNotice && (
+              <p className="text-xs text-[#4ADE80] leading-relaxed">{cardNotice}</p>
+            )}
+            {cardError && (
+              <p className="text-xs text-[#F87171] leading-relaxed">{cardError}</p>
+            )}
+          </div>
+
+          {/* Community Links */}
+          <SocialLinks variant="results" className="pt-4 border-t border-[#222E3E]" />
+        </div>
+      </Modal>
     </>
   );
 }

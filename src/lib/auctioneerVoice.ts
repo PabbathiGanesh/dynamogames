@@ -437,6 +437,14 @@ export function buildUnsoldAnnouncement(playerName: string): string {
   return `${playerName} goes unsold.`;
 }
 
+export function buildAuctionPausedAnnouncement(): string {
+  return 'Auction paused.';
+}
+
+export function buildAuctionResumedAnnouncement(): string {
+  return 'Auction resumed.';
+}
+
 export function buildAuctionCompleteAnnouncement(soldCount: number, unsoldCount: number): string {
   return `Auction complete. ${soldCount} players sold, ${unsoldCount} unsold.`;
 }

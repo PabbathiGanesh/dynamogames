@@ -5,6 +5,7 @@ import {
   Crown,
   LogOut,
   Play,
+  Share2,
   UserCheck,
   Users,
   Wifi,
@@ -13,12 +14,16 @@ import {
 import {
   FranchiseCode,
   formatINR,
+  getEffectiveSquadCounts,
   GuestSession,
+  HostRole,
   RoomState,
 } from '../shared/types.ts';
 import { unlockAuctioneerAudio } from '../lib/auctioneerVoice.ts';
 import { unlockAudioContext } from '../lib/sound.ts';
+import { getSiteUrl } from '../config/social.ts';
 import { FranchiseCrest } from './FranchiseCrest.tsx';
+import { Badge, Button, Tabs } from './ui/index.ts';
 
 interface LobbyViewProps {
   room: RoomState;
@@ -26,7 +31,11 @@ interface LobbyViewProps {
   wsConnected: boolean;
   onSelectFranchise: (code: FranchiseCode) => Promise<void>;
   onToggleReady: (isReady: boolean) => Promise<void>;
-  onToggleAllowSkip: (allowSkip: boolean) => Promise<void>;
+  onUpdateRoomSettings: (payload: {
+    allowSkip?: boolean;
+    allowLateJoin?: boolean;
+    hostRole?: HostRole;
+  }) => Promise<void>;
   onStartAuction: () => Promise<void>;
   onLeaveRoom: () => Promise<void>;
 }
@@ -37,7 +46,7 @@ export function LobbyView({
   wsConnected,
   onSelectFranchise,
   onToggleReady,
-  onToggleAllowSkip,
+  onUpdateRoomSettings,
   onStartAuction,
   onLeaveRoom,
 }: LobbyViewProps) {
@@ -47,10 +56,24 @@ export function LobbyView({
 
   const me = room.participants.find((p) => p.guestId === guest.guestId);
   const isHost = room.hostGuestId === guest.guestId;
+  const isConductorHost = isHost && room.hostRole === 'CONDUCTOR';
+  const isMultiplayer = room.mode === 'MULTIPLAYER';
 
   const franchises = Object.values(room.franchises);
+  const humanTeamCount = franchises.filter((f) => f.managedBy === 'HUMAN').length;
+  const aiCount = 10 - humanTeamCount;
   const humanCount = room.participants.length;
-  const aiCount = 10 - franchises.filter((f) => f.managedBy === 'HUMAN').length;
+  const nonHostTeamManagers = room.participants.filter(
+    (p) => p.guestId !== room.hostGuestId && p.connected && p.franchiseCode !== null
+  );
+  const canStartAuction = isConductorHost
+    ? nonHostTeamManagers.length >= 1
+    : Boolean(me?.franchiseCode);
+
+  const inviteUrl = `${getSiteUrl()}/?room=${encodeURIComponent(room.code)}`;
+  const whatsappInviteHref = `https://wa.me/?text=${encodeURIComponent(
+    `Join my Cricket Arena – IPL Auction 2027 room "${room.name}"!\nRoom code: ${room.code}\nJoin link: ${inviteUrl}`
+  )}`;
 
   const handleCopyCode = () => {
     navigator.clipboard?.writeText(room.code).catch(() => {});
@@ -59,6 +82,7 @@ export function LobbyView({
   };
 
   const handleSelect = async (code: FranchiseCode) => {
+    if (isConductorHost) return;
     setError(null);
     setBusy(true);
     try {
@@ -83,14 +107,18 @@ export function LobbyView({
     }
   };
 
-  const handleToggleAllowSkip = async () => {
+  const handleUpdateSetting = async (payload: {
+    allowSkip?: boolean;
+    allowLateJoin?: boolean;
+    hostRole?: HostRole;
+  }) => {
     if (!isHost) return;
     setError(null);
     setBusy(true);
     try {
-      await onToggleAllowSkip(!room.allowSkip);
+      await onUpdateRoomSettings(payload);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to update Skip setting.');
+      setError(err instanceof Error ? err.message : 'Unable to update room setting.');
     } finally {
       setBusy(false);
     }
@@ -112,105 +140,149 @@ export function LobbyView({
   };
 
   return (
-    <div className="max-w-[1280px] mx-auto px-6 py-8">
+    <div className="max-w-[1280px] mx-auto px-4 sm:px-6 py-6 sm:py-8">
       {/* Top Room Header */}
-      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-6 border-b border-[#1F2B38]">
-        <div>
-          <div className="flex items-center gap-2 text-xs text-[#94A3B8]">
-            <span>{room.mode === 'SOLO' ? 'Solo Auction Lobby' : 'Multiplayer Auction Room'}</span>
+      <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4 pb-6 border-b border-[#222E3E]">
+        <div className="min-w-0">
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-[#A3B2C6]">
+            <span>{room.mode === 'SOLO' ? 'Solo lobby' : 'Multiplayer room'}</span>
             <span aria-hidden="true">·</span>
-            <span className="text-[#D4AF37]">
-              {room.dataMode === 'OFFICIAL' ? 'Official IPL 2027 Sequence' : 'Custom Simulator Mode'}
+            <span>
+              {room.dataMode === 'OFFICIAL' ? 'Official IPL 2027 sequence' : 'Custom mode'}
             </span>
             <span aria-hidden="true">·</span>
-            <span className="inline-flex items-center gap-1">
+            <span
+              className={`inline-flex items-center gap-1 font-medium ${
+                wsConnected ? 'text-[#4ADE80]' : 'text-[#E0B341]'
+              }`}
+            >
               {wsConnected ? (
                 <>
-                  <Wifi className="w-3.5 h-3.5 text-[#22C55E]" />
-                  <span className="text-[#22C55E]">Live Sync Connected</span>
+                  <Wifi className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>Live</span>
                 </>
               ) : (
                 <>
-                  <WifiOff className="w-3.5 h-3.5 text-[#F59E0B]" />
-                  <span className="text-[#F59E0B]">Reconnecting...</span>
+                  <WifiOff className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>Syncing</span>
                 </>
               )}
             </span>
           </div>
-          <h1 className="font-display text-3xl font-bold text-white mt-1">{room.name}</h1>
+          <h1 className="font-display text-3xl sm:text-4xl font-bold text-[#F3F6FA] tracking-tight mt-1.5 truncate">
+            {room.name}
+          </h1>
         </div>
 
-        <div className="flex flex-wrap items-center gap-3">
-          <button
-            type="button"
-            onClick={handleCopyCode}
-            className="inline-flex items-center gap-2 px-4 py-2.5 bg-[#111922] border border-[#263445] hover:border-[#D4AF37] rounded-lg transition-colors cursor-pointer"
-          >
-            <span className="text-xs text-[#94A3B8]">Room Code:</span>
-            <span className="font-mono text-base font-bold text-[#D4AF37] tracking-widest">
-              {room.code}
-            </span>
-            {copied ? (
-              <Check className="w-4 h-4 text-[#22C55E]" />
-            ) : (
-              <Copy className="w-4 h-4 text-[#94A3B8]" />
-            )}
-          </button>
+        {/* Invite & Leave Actions */}
+        <div className="flex flex-wrap items-center gap-2.5">
+          <div className="inline-flex items-center bg-[#121923] border border-[#314258] rounded-[10px] overflow-hidden min-h-[44px]">
+            <div className="px-3.5 py-2 flex items-center gap-2 border-r border-[#222E3E]">
+              <span className="text-xs text-[#8899AE]">Code</span>
+              <span className="font-mono text-base font-bold text-[#E0B341] tracking-widest tabular-nums">
+                {room.code}
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={handleCopyCode}
+              className="min-h-[44px] px-3 inline-flex items-center gap-1.5 text-xs font-medium text-[#F3F6FA] hover:bg-[#182230] transition-colors cursor-pointer"
+              aria-label="Copy room code"
+            >
+              {copied ? (
+                <>
+                  <Check className="w-4 h-4 text-[#4ADE80]" aria-hidden="true" />
+                  <span className="text-[#4ADE80]">Copied</span>
+                </>
+              ) : (
+                <>
+                  <Copy className="w-4 h-4 text-[#A3B2C6]" aria-hidden="true" />
+                  <span>Copy</span>
+                </>
+              )}
+            </button>
+          </div>
 
-          <button
-            type="button"
-            onClick={onLeaveRoom}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2.5 text-xs font-medium text-[#CBD5E1] bg-[#111922] hover:bg-[#17222E] border border-[#1F2B38] rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+          <a
+            href={whatsappInviteHref}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="min-h-[44px] px-3.5 py-2 inline-flex items-center gap-2 text-xs font-semibold text-[#F3F6FA] bg-[#182230] hover:bg-[#223044] border border-[#314258] rounded-[10px] transition-colors whitespace-nowrap"
           >
-            <LogOut className="w-4 h-4" />
-            <span>Leave Room</span>
-          </button>
+            <Share2 className="w-4 h-4 text-[#A3B2C6]" aria-hidden="true" />
+            <span>WhatsApp invite</span>
+          </a>
+
+          <Button variant="ghost" size="md" onClick={onLeaveRoom}>
+            <LogOut className="w-4 h-4" aria-hidden="true" />
+            <span>Leave room</span>
+          </Button>
         </div>
       </div>
 
       {error && (
-        <div className="mt-5 text-sm text-[#F87171] bg-[#DC2626]/10 border border-[#DC2626]/30 rounded-lg px-4 py-3">
+        <div
+          role="alert"
+          className="mt-5 text-sm text-[#F87171] bg-[#B91C1C]/12 border border-[#B91C1C]/40 rounded-xl px-4 py-3"
+        >
           {error}
         </div>
       )}
 
       {room.lastEventMessage && (
-        <div className="mt-4 text-xs text-[#CBD5E1] bg-[#111922] border border-[#1F2B38] rounded-lg px-4 py-2.5">
+        <div className="mt-4 text-xs text-[#A3B2C6] bg-[#121923] border border-[#222E3E] rounded-xl px-4 py-2.5">
           {room.lastEventMessage}
         </div>
       )}
 
-      <div className="mt-6 grid grid-cols-1 lg:grid-cols-12 gap-8">
+      <div className="mt-6 grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8">
         {/* Franchise Selection Grid (8 cols) */}
-        <div className="lg:col-span-8">
-          <div className="flex items-center justify-between mb-4">
+        <section className="lg:col-span-8" aria-labelledby="lobby-pick-team">
+          <div className="flex flex-wrap items-baseline justify-between gap-2 mb-4">
             <div>
-              <h2 className="font-display text-2xl font-semibold text-white">
-                Select Your Franchise
+              <h2
+                id="lobby-pick-team"
+                className="font-display text-2xl font-bold text-[#F3F6FA] tracking-tight"
+              >
+                {isConductorHost ? 'Franchise assignments' : 'Choose your franchise'}
               </h2>
-              <p className="text-xs text-[#94A3B8] mt-0.5">
-                Pick one available franchise. Remaining {aiCount} franchise
-                {aiCount === 1 ? '' : 's'} will be managed by rule-based AI desks.
+              <p className="text-xs text-[#A3B2C6] mt-0.5">
+                {isConductorHost
+                  ? `You are conducting this auction without a team. ${aiCount} unclaimed franchise${aiCount === 1 ? '' : 's'} will be run by AI desks.`
+                  : `Pick one team to manage. The remaining ${aiCount} franchise${aiCount === 1 ? '' : 's'} will be run by AI desks.`}
               </p>
             </div>
           </div>
+
+          {isConductorHost && (
+            <div className="mb-4 px-4 py-3 rounded-xl bg-[#E0B341]/10 border border-[#E0B341]/35 text-xs text-[#F3F6FA] leading-relaxed">
+              <strong className="text-[#E0B341]">Conduct-only mode active:</strong> you will run the
+              auction (Pause/Resume and End &amp; Save) without a team or bid controls. At least 1
+              other human player must claim a team and mark Ready before you can start.
+            </div>
+          )}
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             {franchises.map((f) => {
               const isMine = f.managerGuestId === guest.guestId;
               const isTakenByOther = f.managedBy === 'HUMAN' && !isMine;
+              const counts = getEffectiveSquadCounts(f, room.rules);
+
               return (
                 <button
                   key={f.code}
                   type="button"
-                  disabled={busy || isTakenByOther}
+                  disabled={busy || isTakenByOther || isConductorHost}
                   onClick={() => handleSelect(f.code)}
-                  className={`text-left p-4 rounded-xl border transition-colors cursor-pointer disabled:cursor-not-allowed ${
+                  aria-pressed={isMine}
+                  className={`text-left p-4 min-h-[76px] rounded-xl border transition-colors cursor-pointer disabled:cursor-not-allowed ${
                     isMine
-                      ? 'bg-[#16A34A]/15 border-[#16A34A]'
+                      ? 'bg-[#15803D]/14 border-[#15803D]'
                       : isTakenByOther
-                        ? 'bg-[#0E151D] border-[#1F2B38] opacity-60'
-                        : 'bg-[#111922] border-[#1F2B38] hover:border-[#D4AF37]'
+                        ? 'bg-[#0E141D] border-[#222E3E] opacity-55'
+                        : isConductorHost
+                          ? 'bg-[#121923] border-[#222E3E] opacity-80'
+                          : 'bg-[#121923] border-[#222E3E] hover:border-[#314258] hover:bg-[#182230]'
                   }`}
                 >
                   <div className="flex items-center justify-between gap-3">
@@ -222,23 +294,28 @@ export function LobbyView({
                         size="md"
                       />
                       <div className="min-w-0">
-                        <div className="font-semibold text-sm text-white truncate">{f.name}</div>
-                        <div className="text-xs text-[#94A3B8] mt-0.5">
+                        <div className="flex items-center gap-2 min-w-0">
+                          <span className="font-semibold text-sm text-[#F3F6FA] truncate">
+                            {f.name}
+                          </span>
+                          {isMine && <Badge tone="success">Yours</Badge>}
+                        </div>
+                        <div className="text-xs text-[#8899AE] mt-0.5 truncate">
                           {isMine
-                            ? 'Your Franchise'
+                            ? 'Ready to manage'
                             : isTakenByOther
-                              ? `Claimed by ${f.managerName}`
-                              : 'Available (AI if unselected)'}
+                              ? `Taken by ${f.managerName}`
+                              : 'Available · AI if unpicked'}
                         </div>
                       </div>
                     </div>
+
                     <div className="text-right shrink-0">
-                      <div className="font-mono text-sm font-bold text-[#22C55E] tabular-nums">
+                      <div className="font-mono text-sm font-semibold text-[#F3F6FA] tabular-nums">
                         {formatINR(f.remainingPurseLakhs)}
                       </div>
-                      <div className="text-[11px] text-[#94A3B8] tabular-nums">
-                        {Math.max(0, room.rules.maxSquadSize - f.squad.length)} slots ·{' '}
-                        {Math.max(0, room.rules.maxOverseas - f.overseasCount)} OS left
+                      <div className="text-[11px] text-[#8899AE] tabular-nums mt-0.5">
+                        {counts.openSquadSlots} slots · {counts.openOverseasSlots} OS left
                       </div>
                     </div>
                   </div>
@@ -246,83 +323,142 @@ export function LobbyView({
               );
             })}
           </div>
-        </div>
+        </section>
 
-        {/* Participants & Launch Controls (4 cols) */}
-        <div className="lg:col-span-4 space-y-5">
-          <div className="bg-[#111922] border border-[#1F2B38] rounded-xl p-5">
-            <div className="flex items-center justify-between mb-4">
+        {/* Participants, Settings & Launch Controls (4 cols) */}
+        <aside className="lg:col-span-4 space-y-5">
+          {/* Managers List */}
+          <div className="bg-[#121923] border border-[#222E3E] rounded-xl p-5">
+            <div className="flex items-center justify-between gap-2 pb-3 border-b border-[#222E3E]">
               <div className="flex items-center gap-2">
-                <Users className="w-4 h-4 text-[#D4AF37]" />
-                <h2 className="font-display text-xl font-semibold text-white">
+                <Users className="w-4 h-4 text-[#A3B2C6]" aria-hidden="true" />
+                <h2 className="font-display text-xl font-bold text-[#F3F6FA]">
                   Managers ({humanCount}/10)
                 </h2>
               </div>
-              <span className="text-xs text-[#94A3B8] tabular-nums">{aiCount} AI Desks</span>
+              <span className="text-xs text-[#8899AE] tabular-nums">{aiCount} AI</span>
             </div>
 
-            <div className="divide-y divide-[#1F2B38]">
-              {room.participants.map((p) => (
-                <div key={p.guestId} className="py-3 flex items-center justify-between gap-3">
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-1.5 text-sm font-medium text-white">
-                      <span className="truncate">{p.username}</span>
-                      {p.isHost && (
-                        <Crown className="w-3.5 h-3.5 text-[#D4AF37] shrink-0" aria-label="Room Host" />
-                      )}
+            <div className="divide-y divide-[#222E3E]">
+              {room.participants.map((p) => {
+                const isParticipantConductor = p.isHost && room.hostRole === 'CONDUCTOR';
+                return (
+                  <div key={p.guestId} className="py-3 flex items-center justify-between gap-3">
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1.5 text-sm font-medium text-[#F3F6FA]">
+                        <span className="truncate">{p.username}</span>
+                        {p.isHost && (
+                          <Crown
+                            className="w-3.5 h-3.5 text-[#E0B341] shrink-0"
+                            aria-label="Host"
+                          />
+                        )}
+                      </div>
+                      <div className="text-xs text-[#8899AE] mt-0.5">
+                        {isParticipantConductor
+                          ? 'Auctioneer (conduct only)'
+                          : p.franchiseCode
+                            ? p.franchiseCode
+                            : 'Picking team'}{' '}
+                        · {p.connected ? 'Online' : 'Offline'}
+                      </div>
                     </div>
-                    <div className="text-xs text-[#94A3B8] mt-0.5">
-                      {p.franchiseCode ? `Managing ${p.franchiseCode}` : 'Selecting franchise...'} ·{' '}
-                      {p.connected ? 'Online' : 'Disconnected'}
-                    </div>
+                    <span
+                      className={`text-xs font-semibold shrink-0 ${
+                        p.isReady || isParticipantConductor ? 'text-[#4ADE80]' : 'text-[#8899AE]'
+                      }`}
+                    >
+                      {isParticipantConductor ? 'Host' : p.isReady ? 'Ready' : 'Waiting'}
+                    </span>
                   </div>
-                  <span
-                    className={`text-xs font-semibold shrink-0 ${
-                      p.isReady ? 'text-[#22C55E]' : 'text-[#94A3B8]'
-                    }`}
-                  >
-                    {p.isReady ? 'Ready' : 'Waiting'}
-                  </span>
-                </div>
-              ))}
+                );
+              })}
             </div>
           </div>
 
-          {/* Room Rules Summary */}
-          <div className="bg-[#111922] border border-[#1F2B38] rounded-xl p-5 space-y-2.5 text-xs">
-            <div className="font-semibold text-white text-sm mb-2">Auction Parameters</div>
-            <div className="flex justify-between">
-              <span className="text-[#94A3B8]">Countdown per Bid</span>
-              <span className="font-mono text-white tabular-nums">{room.rules.countdownSeconds}s</span>
-            </div>
-            <div className="flex justify-between">
-              <span className="text-[#94A3B8]">Maximum Squad Size</span>
-              <span className="font-mono text-white tabular-nums">{room.rules.maxSquadSize} players</span>
-            </div>
-            <div className="flex justify-between">
-              <span className="text-[#94A3B8]">Maximum Overseas</span>
-              <span className="font-mono text-white tabular-nums">{room.rules.maxOverseas} players</span>
-            </div>
-            <div className="flex justify-between">
-              <span className="text-[#94A3B8]">Data Mode</span>
-              <span className="text-[#D4AF37] font-medium">
-                {room.dataMode === 'OFFICIAL' ? 'Official IPL 2027' : 'Custom Simulator'}
-              </span>
-            </div>
-            <div className="flex justify-between">
-              <span className="text-[#94A3B8]">Active Pool</span>
-              <span className="font-mono text-[#22C55E] tabular-nums">
-                {room.remainingPoolCount} players · {room.allSetsSummary.length} sets
-              </span>
-            </div>
+          {/* Room Rules & Host Settings */}
+          <div className="bg-[#121923] border border-[#222E3E] rounded-xl p-5">
+            <h2 className="font-display text-lg font-bold text-[#F3F6FA] pb-3 border-b border-[#222E3E]">
+              Auction rules
+            </h2>
+            <dl className="mt-3 space-y-2.5 text-xs">
+              <div className="flex items-center justify-between gap-2">
+                <dt className="text-[#8899AE]">Countdown per bid</dt>
+                <dd className="font-mono text-[#F3F6FA] tabular-nums">
+                  {room.rules.countdownSeconds}s
+                </dd>
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <dt className="text-[#8899AE]">Squad size limit</dt>
+                <dd className="font-mono text-[#F3F6FA] tabular-nums">
+                  {room.rules.maxSquadSize} players
+                </dd>
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <dt className="text-[#8899AE]">Overseas slots</dt>
+                <dd className="font-mono text-[#F3F6FA] tabular-nums">
+                  {room.rules.maxOverseas} max
+                </dd>
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <dt className="text-[#8899AE]">Auction pool</dt>
+                <dd className="font-mono text-[#F3F6FA] tabular-nums">
+                  {room.remainingPoolCount} lots · {room.allSetsSummary.length} sets
+                </dd>
+              </div>
+            </dl>
 
-            <div className="pt-2.5 mt-2.5 border-t border-[#1F2B38] flex items-center justify-between gap-3">
-              <div>
-                <div className="text-white font-medium">Allow Skip</div>
-                <div className="text-[11px] text-[#64748B]">
+            {/* Multiplayer Host Role: Play as a team vs Conduct only */}
+            {isMultiplayer && (
+              <div className="pt-3.5 mt-3.5 border-t border-[#222E3E] space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="text-xs font-semibold text-[#F3F6FA]">Host role</div>
+                  {!isHost && (
+                    <span className="font-mono text-xs font-semibold text-[#E0B341]">
+                      {room.hostRole === 'CONDUCTOR' ? 'Conduct only' : 'Playing'}
+                    </span>
+                  )}
+                </div>
+                {isHost ? (
+                  <>
+                    <Tabs
+                      ariaLabel="Host role"
+                      fullWidth
+                      value={room.hostRole}
+                      onChange={(nextRole) => {
+                        if (!busy) {
+                          void handleUpdateSetting({ hostRole: nextRole });
+                        }
+                      }}
+                      options={[
+                        { value: 'PLAYER', label: 'Play as a team' },
+                        { value: 'CONDUCTOR', label: 'Conduct only' },
+                      ]}
+                    />
+                    <p className="text-[11px] text-[#8899AE] leading-snug">
+                      {room.hostRole === 'CONDUCTOR'
+                        ? 'Run the room as auctioneer without owning a team or bidding.'
+                        : 'Manage one franchise and compete alongside other players.'}
+                    </p>
+                  </>
+                ) : (
+                  <p className="text-[11px] text-[#8899AE] leading-snug">
+                    {room.hostRole === 'CONDUCTOR'
+                      ? 'The host is conducting the auction without managing a team.'
+                      : 'The host is competing as a franchise manager.'}
+                  </p>
+                )}
+              </div>
+            )}
+
+            {/* Allow Skip Setting */}
+            <div className="pt-3.5 mt-3.5 border-t border-[#222E3E] flex items-center justify-between gap-3">
+              <div className="min-w-0">
+                <div className="text-xs font-semibold text-[#F3F6FA]">Allow skip</div>
+                <div className="text-[11px] text-[#8899AE] mt-0.5 leading-snug">
                   {room.allowSkip
-                    ? 'Instant AI resolution when all humans skip'
-                    : 'Standard 10s countdown for every lot'}
+                    ? 'Resolves AI bidding right away once all active humans skip.'
+                    : 'Runs the full countdown on every lot.'}
                 </div>
               </div>
               {isHost ? (
@@ -330,68 +466,128 @@ export function LobbyView({
                   type="button"
                   role="switch"
                   aria-checked={room.allowSkip}
+                  aria-label="Allow skip"
                   disabled={busy}
-                  onClick={handleToggleAllowSkip}
-                  className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition-colors cursor-pointer disabled:opacity-50 ${
-                    room.allowSkip
-                      ? 'bg-[#16A34A] border-[#16A34A]'
-                      : 'bg-[#0A0F14] border-[#2B3B4E]'
-                  }`}
+                  onClick={() => handleUpdateSetting({ allowSkip: !room.allowSkip })}
+                  className="min-h-[44px] min-w-[44px] inline-flex items-center justify-end shrink-0 cursor-pointer disabled:opacity-50"
                 >
-                  <span className="sr-only">Toggle Allow Skip</span>
                   <span
-                    className={`inline-block h-4 w-4 rounded-full bg-white transition-transform ${
-                      room.allowSkip ? 'translate-x-5' : 'translate-x-1'
+                    className={`relative inline-flex h-6 w-11 items-center rounded-full border transition-colors ${
+                      room.allowSkip
+                        ? 'bg-[#15803D] border-[#15803D]'
+                        : 'bg-[#0B1017] border-[#314258]'
                     }`}
-                  />
+                  >
+                    <span
+                      className={`inline-block h-4 w-4 rounded-full bg-[#F3F6FA] transition-transform ${
+                        room.allowSkip ? 'translate-x-5' : 'translate-x-1'
+                      }`}
+                    />
+                  </span>
                 </button>
               ) : (
                 <span
-                  className={`font-mono font-semibold ${
-                    room.allowSkip ? 'text-[#22C55E]' : 'text-[#94A3B8]'
+                  className={`font-mono text-xs font-semibold shrink-0 ${
+                    room.allowSkip ? 'text-[#4ADE80]' : 'text-[#8899AE]'
                   }`}
                 >
-                  {room.allowSkip ? 'ON' : 'OFF'}
+                  {room.allowSkip ? 'On' : 'Off'}
                 </span>
               )}
             </div>
+
+            {/* Allow Late Joins Setting (Multiplayer only, default Off) */}
+            {isMultiplayer && (
+              <div className="pt-3.5 mt-3.5 border-t border-[#222E3E] flex items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <div className="text-xs font-semibold text-[#F3F6FA]">Allow late joins</div>
+                  <div className="text-[11px] text-[#8899AE] mt-0.5 leading-snug">
+                    {room.allowLateJoin
+                      ? 'New players can join mid-auction and claim an unowned AI team.'
+                      : 'Only existing room members can rejoin after start.'}
+                  </div>
+                </div>
+                {isHost ? (
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={room.allowLateJoin}
+                    aria-label="Allow late joins"
+                    disabled={busy}
+                    onClick={() => handleUpdateSetting({ allowLateJoin: !room.allowLateJoin })}
+                    className="min-h-[44px] min-w-[44px] inline-flex items-center justify-end shrink-0 cursor-pointer disabled:opacity-50"
+                  >
+                    <span
+                      className={`relative inline-flex h-6 w-11 items-center rounded-full border transition-colors ${
+                        room.allowLateJoin
+                          ? 'bg-[#15803D] border-[#15803D]'
+                          : 'bg-[#0B1017] border-[#314258]'
+                      }`}
+                    >
+                      <span
+                        className={`inline-block h-4 w-4 rounded-full bg-[#F3F6FA] transition-transform ${
+                          room.allowLateJoin ? 'translate-x-5' : 'translate-x-1'
+                        }`}
+                      />
+                    </span>
+                  </button>
+                ) : (
+                  <span
+                    className={`font-mono text-xs font-semibold shrink-0 ${
+                      room.allowLateJoin ? 'text-[#4ADE80]' : 'text-[#8899AE]'
+                    }`}
+                  >
+                    {room.allowLateJoin ? 'On' : 'Off'}
+                  </span>
+                )}
+              </div>
+            )}
           </div>
 
           {/* Ready & Start Actions */}
-          <div className="space-y-3">
-            {me && (
-              <button
-                type="button"
+          <div className="space-y-2.5">
+            {me && !isConductorHost && (
+              <Button
+                variant="secondary"
+                size="md"
+                fullWidth
                 disabled={busy || !me.franchiseCode}
                 onClick={handleReady}
-                className={`w-full inline-flex items-center justify-center gap-2 px-5 py-3 text-sm font-semibold rounded-lg transition-colors cursor-pointer disabled:opacity-50 ${
-                  me.isReady
-                    ? 'bg-[#17222E] text-[#22C55E] border border-[#16A34A]/50 hover:bg-[#1E2D3D]'
-                    : 'bg-[#17222E] text-white border border-[#2B3B4E] hover:border-[#D4AF37]'
-                }`}
               >
-                <UserCheck className="w-4 h-4" />
-                <span>{me.isReady ? 'Marked Ready (Click to Cancel)' : 'Mark Ready'}</span>
-              </button>
+                <UserCheck
+                  className={`w-4 h-4 ${me.isReady ? 'text-[#4ADE80]' : 'text-[#A3B2C6]'}`}
+                  aria-hidden="true"
+                />
+                <span>{me.isReady ? 'Ready (click to cancel)' : 'Mark ready'}</span>
+              </Button>
             )}
 
             {isHost ? (
-              <button
-                type="button"
-                disabled={busy || !me?.franchiseCode}
-                onClick={handleStart}
-                className="w-full inline-flex items-center justify-center gap-2 px-5 py-3.5 text-sm font-semibold text-white bg-[#16A34A] hover:bg-[#15803D] disabled:opacity-50 rounded-lg transition-colors cursor-pointer"
-              >
-                <Play className="w-4 h-4" />
-                <span>{busy ? 'Starting Auction...' : 'Start Live IPL Auction'}</span>
-              </button>
+              <>
+                <Button
+                  variant="primary"
+                  size="lg"
+                  fullWidth
+                  loading={busy}
+                  disabled={busy || !canStartAuction}
+                  onClick={handleStart}
+                >
+                  <Play className="w-4 h-4" aria-hidden="true" />
+                  <span>{busy ? 'Starting auction…' : 'Start live auction'}</span>
+                </Button>
+                {isConductorHost && nonHostTeamManagers.length === 0 && (
+                  <p className="text-xs text-center text-[#8899AE]">
+                    Waiting for at least 1 human player to claim a team.
+                  </p>
+                )}
+              </>
             ) : (
-              <p className="text-xs text-center text-[#94A3B8]">
-                Waiting for the room host to start the live auction.
+              <p className="text-xs text-center text-[#8899AE] pt-1">
+                Waiting for the host to start the auction.
               </p>
             )}
           </div>
-        </div>
+        </aside>
       </div>
     </div>
   );

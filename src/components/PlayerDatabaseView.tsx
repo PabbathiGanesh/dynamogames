@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Download, Search } from 'lucide-react';
+import { Download, RotateCcw, Search, Users } from 'lucide-react';
 import {
   CappedStatus,
   formatCricketStyle,
@@ -10,40 +10,25 @@ import {
   FranchiseCode,
   Player,
   PlayerAuctionStatus,
-  PlayerDataSource,
   PlayerRole,
   RoomState,
 } from '../shared/types.ts';
 import { PlayerAvatar } from './PlayerAvatar.tsx';
 import { PlayerProfileModal } from './PlayerProfileModal.tsx';
+import { Button, EmptyState, Select, Skeleton, Tabs } from './ui/index.ts';
 
 interface PlayerDatabaseViewProps {
   players: Player[];
   franchises: Franchise[];
   room: RoomState | null;
-}
-
-function formatDataSourceLabel(source: PlayerDataSource): string {
-  switch (source) {
-    case 'OFFICIAL_PDF':
-      return 'Official PDF';
-    case 'OFFICIAL_RETENTION_CSV':
-      return 'Retention CSV';
-    case 'CUSTOM_WITHDRAWN':
-      return 'Withdrawn';
-    case 'CSV_IMPORT':
-      return 'CSV Imported';
-    case 'ADMIN_CUSTOM':
-      return 'Admin Edited';
-    default:
-      return 'Simulator Sample';
-  }
+  loading?: boolean;
 }
 
 export function PlayerDatabaseView({
   players,
   franchises,
   room,
+  loading = false,
 }: PlayerDatabaseViewProps) {
   const [search, setSearch] = useState('');
   const [roleFilter, setRoleFilter] = useState<'ALL' | PlayerRole>('ALL');
@@ -54,6 +39,27 @@ export function PlayerDatabaseView({
   const [setFilter, setSetFilter] = useState<string>('ALL');
   const [maxPriceLakhs, setMaxPriceLakhs] = useState<number>(3000);
   const [selectedPlayer, setSelectedPlayer] = useState<Player | null>(null);
+
+  const hasActiveFilters =
+    search.trim().length > 0 ||
+    roleFilter !== 'ALL' ||
+    nationalityFilter !== 'ALL' ||
+    statusFilter !== 'ALL' ||
+    franchiseFilter !== 'ALL' ||
+    cappedFilter !== 'ALL' ||
+    setFilter !== 'ALL' ||
+    maxPriceLakhs < 3000;
+
+  const resetFilters = () => {
+    setSearch('');
+    setRoleFilter('ALL');
+    setNationalityFilter('ALL');
+    setStatusFilter('ALL');
+    setFranchiseFilter('ALL');
+    setCappedFilter('ALL');
+    setSetFilter('ALL');
+    setMaxPriceLakhs(3000);
+  };
 
   // Sync live auction room SOLD / UNSOLD status when a room is active
   const { liveSoldMap, liveUnsoldIds } = useMemo(() => {
@@ -86,7 +92,10 @@ export function PlayerDatabaseView({
   };
 
   const officialSets = useMemo(() => {
-    const map = new Map<string, { setNumber: number; setCode: string; categoryName: string; count: number }>();
+    const map = new Map<
+      string,
+      { setNumber: number; setCode: string; categoryName: string; count: number }
+    >();
     for (const p of players) {
       if (p.setNumber !== null && p.setNumber !== undefined && p.setCode) {
         const key = `${p.setNumber}:${p.setCode}`;
@@ -106,7 +115,7 @@ export function PlayerDatabaseView({
     return Array.from(map.values()).sort((a, b) => a.setNumber - b.setNumber);
   }, [players]);
 
-  // Preserve exact backend order (official PDF serial order 1..282, then retained/withdrawn). Never sort alphabetically.
+  // Preserve exact backend order (official serial order 1..282, then retained/withdrawn). Never sort alphabetically.
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
     return players.filter((p) => {
@@ -190,136 +199,143 @@ export function PlayerDatabaseView({
     return null;
   }, [selectedPlayer, liveSoldMap, liveUnsoldIds]);
 
+  const statusMeta = (status: PlayerAuctionStatus) => {
+    switch (status) {
+      case 'SOLD':
+        return { label: 'Sold', cls: 'text-[#E0B341]' };
+      case 'AVAILABLE':
+        return { label: 'Auction pool', cls: 'text-[#4ADE80]' };
+      case 'RETAINED':
+        return { label: 'Retained', cls: 'text-[#38BDF8]' };
+      case 'WITHDRAWN':
+        return { label: 'Withdrawn', cls: 'text-[#F87171]' };
+      default:
+        return { label: 'Unsold', cls: 'text-[#8899AE]' };
+    }
+  };
+
   return (
-    <div className="max-w-[1280px] mx-auto px-6 py-10">
+    <div className="max-w-[1280px] mx-auto px-4 sm:px-6 py-8 sm:py-10">
       {/* Header */}
-      <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 pb-6 border-b border-[#1F2B38]">
+      <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 pb-6 border-b border-[#222E3E]">
         <div>
-          <h1 className="font-display text-3xl sm:text-4xl font-bold text-white">
-            IPL 2027 Player Database
+          <h1 className="font-display text-3xl sm:text-4xl font-bold text-[#F3F6FA] tracking-tight">
+            Players
           </h1>
-          <div className="flex flex-wrap items-center gap-2 text-xs text-[#94A3B8] mt-2">
-            <span className="tabular-nums">{players.length} total records</span>
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-[#A3B2C6] mt-1.5 tabular-nums">
+            <span>{players.length} players</span>
             <span aria-hidden="true">·</span>
-            <span className="text-[#22C55E] tabular-nums">{counts.available} auction pool</span>
+            <span>{counts.available} auction lots</span>
             <span aria-hidden="true">·</span>
-            <span className="text-[#D4AF37] tabular-nums">{counts.retained} retained</span>
+            <span>{counts.retained} retained</span>
             {counts.sold > 0 && (
               <>
                 <span aria-hidden="true">·</span>
-                <span className="text-[#38BDF8] tabular-nums">{counts.sold} sold live</span>
+                <span className="text-[#E0B341]">{counts.sold} sold live</span>
               </>
             )}
             {counts.unsold > 0 && (
               <>
                 <span aria-hidden="true">·</span>
-                <span className="text-[#CBD5E1] tabular-nums">{counts.unsold} unsold</span>
+                <span>{counts.unsold} unsold</span>
               </>
             )}
             <span aria-hidden="true">·</span>
-            <span className="text-[#F87171] tabular-nums">{counts.withdrawn} withdrawn</span>
+            <span className="text-[#8899AE]">{counts.withdrawn} withdrawn</span>
           </div>
-          <p className="text-xs text-[#CBD5E1] mt-2.5 bg-[#111922] border border-[#263445] rounded-lg px-3.5 py-2.5 max-w-3xl leading-relaxed">
-            <strong className="text-[#D4AF37] font-semibold">Official IPL 2027 Sequence:</strong>{' '}
-            Auction lots are preserved in exact TATA IPL 2027 Auction List PDF order (Sets 1–39,
-            BA1–UAL9, Serial #1–#282). All {counts.retained} retained players include verified
-            roles, countries, batting hands, bowling styles, and capped/uncapped profiles (Marco
-            Jansen removed from PBKS and marked WITHDRAWN). Retention prices absent from the source
-            file are displayed as Not Disclosed.
-          </p>
         </div>
 
         <a
           href="/api/players/export.csv"
           download="ipl-2027-players.csv"
-          className="inline-flex items-center gap-2 px-4 py-2.5 text-xs font-semibold text-white bg-[#17222E] hover:bg-[#1F2E3D] border border-[#2B3B4E] rounded-lg transition-colors whitespace-nowrap shrink-0 self-start md:self-auto"
+          className="min-h-[44px] px-4 py-2 inline-flex items-center gap-2 text-xs font-semibold text-[#F3F6FA] bg-[#182230] hover:bg-[#223044] border border-[#314258] rounded-[10px] transition-colors whitespace-nowrap shrink-0 self-start md:self-auto"
         >
-          <Download className="w-4 h-4 text-[#D4AF37]" />
+          <Download className="w-4 h-4 text-[#A3B2C6]" aria-hidden="true" />
           <span>Export CSV</span>
         </a>
       </div>
 
       {/* Filters Toolbar */}
-      <div className="py-5 space-y-4 border-b border-[#1F2B38]">
-        <div className="grid grid-cols-1 md:grid-cols-12 gap-3">
-          <div className="md:col-span-3 relative">
-            <Search className="w-4 h-4 text-[#64748B] absolute left-3.5 top-1/2 -translate-y-1/2" />
+      <div className="py-5 space-y-3.5 border-b border-[#222E3E]">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-3">
+          <div className="sm:col-span-2 lg:col-span-3 relative">
+            <Search
+              className="w-4 h-4 text-[#8899AE] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
+              aria-hidden="true"
+            />
             <input
               type="text"
+              aria-label="Search players"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search #serial, set, player, team..."
-              className="w-full bg-[#111922] border border-[#1F2B38] rounded-lg pl-10 pr-4 py-2.5 text-sm text-white placeholder-[#64748B] focus:border-[#16A34A] focus:outline-none"
+              placeholder="Search name, lot #, set, team…"
+              className="w-full min-h-[44px] bg-[#0B1017] border border-[#222E3E] hover:border-[#314258] focus:border-[#E0B341] rounded-[10px] pl-10 pr-4 py-2 text-sm text-[#F3F6FA] placeholder-[#8899AE] focus:outline-none transition-colors"
             />
           </div>
 
-          <div className="md:col-span-2">
-            <select
+          <div className="lg:col-span-2">
+            <Select
               aria-label="Filter by franchise"
               value={franchiseFilter}
               onChange={(e) => setFranchiseFilter(e.target.value as 'ALL' | FranchiseCode)}
-              className="w-full bg-[#111922] border border-[#1F2B38] rounded-lg px-3 py-2.5 text-sm text-white focus:border-[#16A34A] focus:outline-none"
             >
-              <option value="ALL">All Franchises</option>
+              <option value="ALL">All franchises</option>
               {franchises.map((f) => (
                 <option key={f.code} value={f.code}>
                   {f.code} — {f.name}
                 </option>
               ))}
-            </select>
+            </Select>
           </div>
 
-          <div className="md:col-span-2">
-            <select
+          <div className="lg:col-span-2">
+            <Select
               aria-label="Filter by status"
               value={statusFilter}
               onChange={(e) => setStatusFilter(e.target.value as 'ALL' | PlayerAuctionStatus)}
-              className="w-full bg-[#111922] border border-[#1F2B38] rounded-lg px-3 py-2.5 text-sm text-white focus:border-[#16A34A] focus:outline-none"
             >
-              <option value="ALL">All Statuses</option>
-              <option value="AVAILABLE">Auction Pool</option>
+              <option value="ALL">All statuses</option>
+              <option value="AVAILABLE">Auction pool</option>
               <option value="RETAINED">Retained</option>
-              <option value="SOLD">Sold{room ? ' (Live Room)' : ''}</option>
-              <option value="UNSOLD">Unsold{room ? ' (Live Room)' : ''}</option>
+              <option value="SOLD">Sold{room ? ' (live)' : ''}</option>
+              <option value="UNSOLD">Unsold{room ? ' (live)' : ''}</option>
               <option value="WITHDRAWN">Withdrawn</option>
-            </select>
+            </Select>
           </div>
 
-          <div className="md:col-span-2">
-            <select
-              aria-label="Filter by official set"
+          <div className="lg:col-span-2">
+            <Select
+              aria-label="Filter by auction set"
               value={setFilter}
               onChange={(e) => setSetFilter(e.target.value)}
-              className="w-full bg-[#111922] border border-[#1F2B38] rounded-lg px-3 py-2.5 text-sm text-white focus:border-[#16A34A] focus:outline-none"
             >
-              <option value="ALL">All Sets ({officialSets.length})</option>
+              <option value="ALL">All sets ({officialSets.length})</option>
               {officialSets.map((s) => (
                 <option key={s.setCode} value={s.setCode}>
                   S{s.setNumber} · {s.setCode} — {s.categoryName} ({s.count})
                 </option>
               ))}
-              <option value="RETAINED_ONLY">Retained Squads ({counts.retained})</option>
+              <option value="RETAINED_ONLY">Retained squads ({counts.retained})</option>
               <option value="WITHDRAWN_ONLY">Withdrawn ({counts.withdrawn})</option>
-            </select>
+            </Select>
           </div>
 
-          <div className="md:col-span-1">
-            <select
+          <div className="lg:col-span-1">
+            <Select
               aria-label="Filter by capped status"
               value={cappedFilter}
               onChange={(e) => setCappedFilter(e.target.value as 'ALL' | CappedStatus)}
-              className="w-full bg-[#111922] border border-[#1F2B38] rounded-lg px-2.5 py-2.5 text-sm text-white focus:border-[#16A34A] focus:outline-none"
             >
               <option value="ALL">C/U/A</option>
               <option value="Capped">Capped</option>
               <option value="Uncapped">Uncapped</option>
               <option value="Associate">Associate</option>
-            </select>
+            </Select>
           </div>
 
-          <div className="md:col-span-2 flex items-center gap-2 bg-[#111922] border border-[#1F2B38] rounded-lg px-3 py-2">
-            <label htmlFor="price-cap" className="text-[11px] text-[#94A3B8] whitespace-nowrap">
-              Max:
+          <div className="lg:col-span-2 min-h-[44px] flex items-center gap-2 bg-[#0B1017] border border-[#222E3E] rounded-[10px] px-3">
+            <label htmlFor="price-cap" className="text-xs text-[#8899AE] whitespace-nowrap">
+              Base ≤
             </label>
             <input
               id="price-cap"
@@ -329,251 +345,274 @@ export function PlayerDatabaseView({
               step={10}
               value={maxPriceLakhs}
               onChange={(e) => setMaxPriceLakhs(Number(e.target.value))}
-              className="flex-1 accent-[#16A34A] min-w-0"
+              className="flex-1 accent-[#15803D] min-w-0 cursor-pointer"
             />
-            <span className="font-mono text-[11px] text-[#D4AF37] tabular-nums whitespace-nowrap">
+            <span className="font-mono text-xs text-[#F3F6FA] tabular-nums whitespace-nowrap">
               {formatINR(maxPriceLakhs)}
             </span>
           </div>
         </div>
 
         <div className="flex flex-wrap items-center justify-between gap-3">
-          {/* Role Segmented Filter */}
-          <div className="flex flex-wrap items-center gap-1 p-1 bg-[#111922] border border-[#1F2B38] rounded-lg">
-            {(
-              [
-                { id: 'ALL', label: 'All Roles' },
-                { id: 'Batter', label: 'BATTER' },
-                { id: 'Bowler', label: 'BOWLER' },
-                { id: 'All-rounder', label: 'ALL-ROUNDER' },
-                { id: 'Wicketkeeper-batter', label: 'WICKETKEEPER' },
-              ] as const
-            ).map((r) => (
-              <button
-                key={r.id}
-                type="button"
-                onClick={() => setRoleFilter(r.id)}
-                className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                  roleFilter === r.id
-                    ? 'bg-[#16A34A] text-white'
-                    : 'text-[#94A3B8] hover:text-white'
-                }`}
-              >
-                {r.label}
-              </button>
-            ))}
+          <div className="overflow-x-auto max-w-full">
+            <Tabs
+              ariaLabel="Filter by playing role"
+              value={roleFilter}
+              onChange={setRoleFilter}
+              options={[
+                { value: 'ALL', label: 'All roles' },
+                { value: 'Batter', label: 'Batter' },
+                { value: 'Bowler', label: 'Bowler' },
+                { value: 'All-rounder', label: 'All-rounder' },
+                { value: 'Wicketkeeper-batter', label: 'Wicketkeeper' },
+              ]}
+            />
           </div>
 
-          {/* Nationality Segmented Filter */}
-          <div className="flex items-center gap-1 p-1 bg-[#111922] border border-[#1F2B38] rounded-lg">
-            {(
-              [
-                { id: 'ALL', label: 'All Players' },
-                { id: 'INDIAN', label: 'Indian' },
-                { id: 'OVERSEAS', label: 'Overseas' },
-              ] as const
-            ).map((n) => (
-              <button
-                key={n.id}
-                type="button"
-                onClick={() => setNationalityFilter(n.id)}
-                className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                  nationalityFilter === n.id
-                    ? 'bg-[#D4AF37] text-[#0A0F14] font-semibold'
-                    : 'text-[#94A3B8] hover:text-white'
-                }`}
-              >
-                {n.label}
-              </button>
-            ))}
+          <div className="flex flex-wrap items-center gap-2.5">
+            <Tabs
+              ariaLabel="Filter by nationality"
+              value={nationalityFilter}
+              onChange={setNationalityFilter}
+              options={[
+                { value: 'ALL', label: 'All' },
+                { value: 'INDIAN', label: 'Indian' },
+                { value: 'OVERSEAS', label: 'Overseas' },
+              ]}
+            />
+
+            {hasActiveFilters && (
+              <Button variant="ghost" size="sm" onClick={resetFilters}>
+                <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Reset ({filtered.length})</span>
+              </Button>
+            )}
           </div>
         </div>
       </div>
 
-      {/* Data Table */}
-      <div className="mt-6 overflow-x-auto bg-[#111922] border border-[#1F2B38] rounded-xl">
-        {filtered.length === 0 ? (
-          <div className="p-10 text-center">
-            <p className="text-sm text-white font-medium">No players match your filters</p>
-            <button
-              type="button"
-              onClick={() => {
-                setSearch('');
-                setRoleFilter('ALL');
-                setNationalityFilter('ALL');
-                setStatusFilter('ALL');
-                setFranchiseFilter('ALL');
-                setCappedFilter('ALL');
-                setSetFilter('ALL');
-                setMaxPriceLakhs(3000);
-              }}
-              className="mt-3 text-xs font-medium text-[#D4AF37] hover:underline cursor-pointer"
-            >
-              Reset all filters
-            </button>
+      {/* Results Surface */}
+      <div className="mt-6">
+        {loading ? (
+          <div
+            className="bg-[#121923] border border-[#222E3E] rounded-xl p-5 space-y-3"
+            aria-busy="true"
+            aria-label="Loading players"
+          >
+            {[0, 1, 2, 3, 4, 5].map((i) => (
+              <Skeleton key={i} className="h-12 w-full" />
+            ))}
           </div>
+        ) : filtered.length === 0 ? (
+          <EmptyState
+            icon={<Users className="w-8 h-8 text-[#8899AE]" aria-hidden="true" />}
+            title="No matching players"
+            description="Try clearing a filter or broadening your search term."
+            action={
+              <Button variant="secondary" size="sm" onClick={resetFilters}>
+                Reset filters
+              </Button>
+            }
+          />
         ) : (
-          <table className="w-full text-left border-collapse">
-            <thead>
-              <tr className="border-b border-[#1F2B38] text-xs font-medium text-[#94A3B8]">
-                <th className="py-3 px-4 whitespace-nowrap">Sr. # / Set</th>
-                <th className="py-3 px-4">Player</th>
-                <th className="py-3 px-4">Category & Styles</th>
-                <th className="py-3 px-4">Origin</th>
-                <th className="py-3 px-4">Status</th>
-                <th className="py-3 px-4">Franchise</th>
-                <th className="py-3 px-4 text-right whitespace-nowrap">Price</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-[#1F2B38] text-sm">
+          <div className="bg-[#121923] border border-[#222E3E] rounded-xl overflow-hidden">
+            {/* Desktop Table (md+) */}
+            <div className="hidden md:block overflow-x-auto">
+              <table className="w-full text-left border-collapse">
+                <thead>
+                  <tr className="border-b border-[#222E3E] text-xs font-medium text-[#8899AE] bg-[#0E141D]">
+                    <th className="py-3 px-4 whitespace-nowrap">Lot / Set</th>
+                    <th className="py-3 px-4">Player</th>
+                    <th className="py-3 px-4">Role & style</th>
+                    <th className="py-3 px-4">Origin</th>
+                    <th className="py-3 px-4">Status</th>
+                    <th className="py-3 px-4">Team</th>
+                    <th className="py-3 px-4 text-right whitespace-nowrap">Price</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#222E3E] text-sm">
+                  {filtered.map((p) => {
+                    const effectiveStatus = getEffectiveStatus(p);
+                    const liveSold = liveSoldMap.get(p.id);
+                    const st = statusMeta(effectiveStatus);
+                    const battingDisplay = formatCricketStyle(p.battingStyle);
+                    const bowlingDisplay = formatCricketStyle(p.bowlingStyle);
+
+                    return (
+                      <tr
+                        key={p.id}
+                        onClick={() => setSelectedPlayer(p)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' || e.key === ' ') {
+                            e.preventDefault();
+                            setSelectedPlayer(p);
+                          }
+                        }}
+                        tabIndex={0}
+                        className="hover:bg-[#182230] focus:bg-[#182230] focus:outline-none transition-colors cursor-pointer"
+                      >
+                        <td className="py-3 px-4 font-mono text-xs whitespace-nowrap tabular-nums">
+                          {p.serialNumber ? (
+                            <div>
+                              <span className="text-[#F3F6FA] font-semibold">
+                                #{p.serialNumber}
+                              </span>
+                              {p.setCode && (
+                                <span className="text-[#A3B2C6] ml-1.5">
+                                  S{p.setNumber} · {p.setCode}
+                                </span>
+                              )}
+                            </div>
+                          ) : (
+                            <span className="text-[#8899AE]">
+                              {p.status === 'RETAINED'
+                                ? 'Retained'
+                                : p.status === 'WITHDRAWN'
+                                  ? 'Withdrawn'
+                                  : 'Custom'}
+                            </span>
+                          )}
+                          {p.categoryName && (
+                            <div className="text-[11px] text-[#8899AE] font-sans truncate max-w-[140px]">
+                              {p.categoryName}
+                            </div>
+                          )}
+                        </td>
+                        <td className="py-3 px-4">
+                          <div className="flex items-center gap-3">
+                            <div className="w-9 h-9 rounded-lg overflow-hidden shrink-0 border border-[#222E3E]">
+                              <PlayerAvatar name={p.name} imageUrl={p.imageUrl} role={p.role} />
+                            </div>
+                            <div className="min-w-0">
+                              <div className="font-semibold text-[#F3F6FA] truncate">{p.name}</div>
+                              <div className="text-xs text-[#8899AE]">{p.cappedStatus}</div>
+                            </div>
+                          </div>
+                        </td>
+                        <td className="py-3 px-4">
+                          <div className="text-[#F3F6FA] text-xs font-medium">
+                            {formatStandardCategory(p.role, p.officialSpecialism)}
+                          </div>
+                          <div className="text-xs text-[#8899AE] truncate max-w-[220px]">
+                            {battingDisplay}
+                            {bowlingDisplay !== 'Not Available in Source'
+                              ? ` · ${bowlingDisplay}`
+                              : ''}
+                          </div>
+                        </td>
+                        <td className="py-3 px-4 text-xs text-[#A3B2C6]">
+                          <div>{p.country}</div>
+                          <div className="text-[#8899AE]">
+                            {p.isOverseas ? 'Overseas' : 'Indian'}
+                            {p.stateAssociation ? ` · ${p.stateAssociation}` : ''}
+                          </div>
+                        </td>
+                        <td className="py-3 px-4 text-xs font-medium whitespace-nowrap">
+                          <span className={st.cls}>{st.label}</span>
+                        </td>
+                        <td className="py-3 px-4 font-mono text-xs text-[#A3B2C6] whitespace-nowrap">
+                          {liveSold ? (
+                            <span className="text-[#E0B341] font-semibold">
+                              {liveSold.franchiseCode}
+                            </span>
+                          ) : p.retainedFranchise ? (
+                            <span>
+                              {p.retainedFranchise}
+                              {p.tradedPlayer && (
+                                <span className="font-sans text-[11px] text-[#8899AE] ml-1.5">
+                                  Traded
+                                </span>
+                              )}
+                            </span>
+                          ) : (
+                            p.previousFranchise || '—'
+                          )}
+                        </td>
+                        <td className="py-3 px-4 text-right font-mono text-xs font-semibold tabular-nums whitespace-nowrap">
+                          {liveSold ? (
+                            <span className="text-[#E0B341]">
+                              {formatINRDual(liveSold.soldPriceLakhs)}
+                            </span>
+                          ) : p.status === 'RETAINED' ? (
+                            p.retainedPriceLakhs && p.retainedPriceLakhs > 0 ? (
+                              <span className="text-[#F3F6FA]">
+                                {formatINRDual(p.retainedPriceLakhs)}
+                              </span>
+                            ) : (
+                              <span className="text-[#8899AE] font-sans font-normal">
+                                Undisclosed
+                              </span>
+                            )
+                          ) : (
+                            <span className="text-[#F3F6FA]">{formatINRDual(p.basePriceLakhs)}</span>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+
+            {/* Mobile Stacked List (<md, 375px safe, zero nested cards) */}
+            <div className="md:hidden divide-y divide-[#222E3E]">
               {filtered.map((p) => {
                 const effectiveStatus = getEffectiveStatus(p);
                 const liveSold = liveSoldMap.get(p.id);
-                const battingDisplay = formatCricketStyle(p.battingStyle);
-                const bowlingDisplay = formatCricketStyle(p.bowlingStyle);
+                const st = statusMeta(effectiveStatus);
+                const teamCode = liveSold?.franchiseCode ?? p.retainedFranchise ?? p.previousFranchise;
 
                 return (
-                  <tr
+                  <button
                     key={p.id}
+                    type="button"
                     onClick={() => setSelectedPlayer(p)}
-                    className="hover:bg-[#17222E] transition-colors cursor-pointer"
+                    className="w-full text-left px-4 py-3.5 hover:bg-[#182230] transition-colors flex items-center justify-between gap-3 cursor-pointer"
                   >
-                    <td className="py-3 px-4 font-mono text-xs whitespace-nowrap tabular-nums">
-                      {p.serialNumber ? (
-                        <div>
-                          <span className="text-white font-semibold">#{p.serialNumber}</span>
-                          {p.setCode && (
-                            <span className="text-[#D4AF37] ml-1.5">
-                              S{p.setNumber} · {p.setCode}
-                            </span>
+                    <div className="flex items-center gap-3 min-w-0">
+                      <div className="w-10 h-10 rounded-lg overflow-hidden shrink-0 border border-[#222E3E]">
+                        <PlayerAvatar name={p.name} imageUrl={p.imageUrl} role={p.role} />
+                      </div>
+                      <div className="min-w-0">
+                        <div className="text-sm font-semibold text-[#F3F6FA] truncate">
+                          {p.name}
+                        </div>
+                        <div className="text-xs text-[#8899AE] truncate mt-0.5">
+                          {formatStandardCategory(p.role, p.officialSpecialism)} · {p.country}
+                          {p.serialNumber ? ` · #${p.serialNumber}` : ''}
+                        </div>
+                        <div className="text-[11px] mt-0.5 flex items-center gap-1.5">
+                          <span className={`font-medium ${st.cls}`}>{st.label}</span>
+                          {teamCode && (
+                            <>
+                              <span className="text-[#8899AE]" aria-hidden="true">
+                                ·
+                              </span>
+                              <span className="font-mono text-[#A3B2C6]">{teamCode}</span>
+                            </>
                           )}
                         </div>
-                      ) : (
-                        <span className="text-[#64748B]">
-                          {p.status === 'RETAINED'
-                            ? 'Retained'
-                            : p.status === 'WITHDRAWN'
-                              ? 'Withdrawn'
-                              : 'Custom'}
-                        </span>
-                      )}
-                      {p.categoryName && (
-                        <div className="text-[11px] text-[#64748B] font-sans truncate max-w-[140px]">
-                          {p.categoryName}
-                        </div>
-                      )}
-                    </td>
-                    <td className="py-3 px-4">
-                      <div className="flex items-center gap-3">
-                        <div className="w-9 h-9 rounded-lg overflow-hidden shrink-0 border border-[#263445]">
-                          <PlayerAvatar name={p.name} imageUrl={p.imageUrl} role={p.role} />
-                        </div>
-                        <div className="min-w-0">
-                          <div className="font-semibold text-white truncate">{p.name}</div>
-                          <div className="text-xs text-[#94A3B8]">
-                            {p.cappedStatus} ·{' '}
-                            <span
-                              className={
-                                p.dataSource === 'OFFICIAL_PDF'
-                                  ? 'text-[#22C55E]'
-                                  : p.dataSource === 'OFFICIAL_RETENTION_CSV'
-                                    ? 'text-[#D4AF37]'
-                                    : p.dataSource === 'CUSTOM_WITHDRAWN'
-                                      ? 'text-[#F87171]'
-                                      : 'text-[#94A3B8]'
-                              }
-                            >
-                              {formatDataSourceLabel(p.dataSource)}
-                            </span>
-                          </div>
-                        </div>
                       </div>
-                    </td>
-                    <td className="py-3 px-4">
-                      <div className="text-white text-xs font-semibold">
-                        {formatStandardCategory(p.role, p.officialSpecialism)}
-                      </div>
-                      <div className="text-xs text-[#94A3B8] truncate max-w-[230px]">
-                        {battingDisplay}
-                        {bowlingDisplay !== 'Not Available in Source'
-                          ? ` · ${bowlingDisplay}`
-                          : ''}
-                      </div>
-                    </td>
-                    <td className="py-3 px-4 text-xs text-[#CBD5E1]">
-                      <div>{p.country}</div>
-                      <div className="text-[#94A3B8]">
-                        {p.isOverseas ? 'Overseas' : 'Indian'}
-                        {p.stateAssociation ? ` · ${p.stateAssociation}` : ''}
-                      </div>
-                    </td>
-                    <td className="py-3 px-4 text-xs font-medium whitespace-nowrap">
-                      <span
-                        className={
-                          effectiveStatus === 'SOLD'
-                            ? 'text-[#38BDF8]'
-                            : effectiveStatus === 'AVAILABLE'
-                              ? 'text-[#22C55E]'
-                              : effectiveStatus === 'RETAINED'
-                                ? 'text-[#D4AF37]'
-                                : effectiveStatus === 'WITHDRAWN'
-                                  ? 'text-[#F87171]'
-                                  : 'text-[#94A3B8]'
-                        }
-                      >
-                        {effectiveStatus === 'AVAILABLE'
-                          ? 'Auction Pool'
-                          : effectiveStatus === 'RETAINED'
-                            ? 'Retained'
-                            : effectiveStatus === 'SOLD'
-                              ? 'Sold'
-                              : effectiveStatus === 'UNSOLD'
-                                ? 'Unsold'
-                                : 'Withdrawn'}
-                      </span>
-                    </td>
-                    <td className="py-3 px-4 font-mono text-xs text-[#CBD5E1] whitespace-nowrap">
+                    </div>
+
+                    <div className="text-right shrink-0 font-mono text-xs font-semibold tabular-nums">
                       {liveSold ? (
-                        <span className="text-[#38BDF8] font-semibold">
-                          {liveSold.franchiseCode}
-                        </span>
-                      ) : p.retainedFranchise ? (
-                        <span>
-                          {p.retainedFranchise}
-                          {p.tradedPlayer && (
-                            <span className="font-sans text-[11px] text-[#D4AF37] ml-1.5">
-                              Traded
-                            </span>
-                          )}
-                        </span>
-                      ) : (
-                        p.previousFranchise || '—'
-                      )}
-                    </td>
-                    <td className="py-3 px-4 text-right font-mono text-xs font-semibold tabular-nums whitespace-nowrap">
-                      {liveSold ? (
-                        <span className="text-[#22C55E]">
-                          {formatINRDual(liveSold.soldPriceLakhs)}
-                        </span>
+                        <span className="text-[#E0B341]">{formatINR(liveSold.soldPriceLakhs)}</span>
                       ) : p.status === 'RETAINED' ? (
                         p.retainedPriceLakhs && p.retainedPriceLakhs > 0 ? (
-                          <span className="text-white">
-                            {formatINRDual(p.retainedPriceLakhs)}
-                          </span>
+                          <span className="text-[#F3F6FA]">{formatINR(p.retainedPriceLakhs)}</span>
                         ) : (
-                          <span className="text-[#94A3B8] font-sans font-normal">
-                            Not Disclosed
-                          </span>
+                          <span className="text-[#8899AE] font-sans font-normal">Undisclosed</span>
                         )
                       ) : (
-                        <span className="text-white">{formatINRDual(p.basePriceLakhs)}</span>
+                        <span className="text-[#F3F6FA]">{formatINR(p.basePriceLakhs)}</span>
                       )}
-                    </td>
-                  </tr>
+                    </div>
+                  </button>
                 );
               })}
-            </tbody>
-          </table>
+            </div>
+          </div>
         )}
       </div>
 

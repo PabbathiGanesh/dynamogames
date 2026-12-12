@@ -1,17 +1,91 @@
 @import "tailwindcss";
 
 @theme {
-  --font-display: "Oswald", ui-sans-serif, system-ui, sans-serif;
-  --font-sans: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
-  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+  /* Typography: 2 Google Fonts + system monospace strictly for codes */
+  --font-display: "Barlow Condensed", "Arial Narrow", ui-sans-serif, system-ui, -apple-system, sans-serif;
+  --font-sans: "Plus Jakarta Sans", ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+
+  /* Surface & Border Tokens */
+  --color-canvas: #0B1017;
+  --color-surface: #121923;
+  --color-surface-elevated: #182230;
+  --color-surface-subtle: #0E141D;
+  --color-border-subtle: #222E3E;
+  --color-border-strong: #314258;
+
+  /* Text Tokens (All verified WCAG AA >= 4.5:1 across Canvas, Surface, Elevated) */
+  --color-ink-primary: #F3F6FA;
+  --color-ink-secondary: #A3B2C6;
+  --color-ink-muted: #8899AE;
+
+  /* Primary Brand (Emerald Pitch — primary actions & live status only) */
+  --color-brand: #15803D;
+  --color-brand-hover: #166534;
+  --color-brand-ink: #34D399;
+
+  /* Accent (Broadcast Amber — gavel/sold & top bid highlight only) */
+  --color-accent: #E0B341;
+  --color-accent-hover: #ECC35A;
+
+  /* Semantic Status */
+  --color-success: #4ADE80;
+  --color-warning: #FBBF24;
+  --color-danger: #F87171;
+  --color-danger-solid: #B91C1C;
+  --color-info: #38BDF8;
+}
+
+:root {
+  --bg-canvas: #0B1017;
+  --bg-surface: #121923;
+  --bg-surface-elevated: #182230;
+  --bg-surface-subtle: #0E141D;
+
+  --border-subtle: #222E3E;
+  --border-strong: #314258;
+
+  --text-primary: #F3F6FA;
+  --text-secondary: #A3B2C6;
+  --text-muted: #8899AE;
+
+  --brand: #15803D;
+  --brand-hover: #166534;
+  --brand-ink: #34D399;
+  --brand-soft: rgba(21, 128, 61, 0.16);
+
+  --accent: #E0B341;
+  --accent-hover: #ECC35A;
+  --accent-soft: rgba(224, 179, 65, 0.14);
+
+  --success: #4ADE80;
+  --warning: #FBBF24;
+  --danger: #F87171;
+  --danger-solid: #B91C1C;
+  --info: #38BDF8;
+
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
+
+  --shadow-popover: 0 12px 32px rgba(2, 6, 12, 0.55);
+  --shadow-modal: 0 24px 64px rgba(2, 6, 12, 0.72);
+  --shadow-toast: 0 10px 28px rgba(2, 6, 12, 0.55);
+
+  --ease-standard: cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 @layer base {
   html {
-    background-color: #0A0F14;
-    color: #F1F5F9;
+    background-color: var(--bg-canvas);
+    color: var(--text-primary);
     font-family: var(--font-sans);
     scroll-behavior: smooth;
+    color-scheme: dark;
+  }
+
+  body {
+    overflow-x: hidden;
   }
 
   h1, h2, h3 {
@@ -23,7 +97,7 @@
   input:focus-visible,
   select:focus-visible,
   textarea:focus-visible {
-    outline: 2px solid #D4AF37;
+    outline: 2px solid var(--accent);
     outline-offset: 2px;
   }
 }
@@ -34,9 +108,57 @@
 
 .stadium-grid-bg {
   background-image:
-    linear-gradient(to right, rgba(255, 255, 255, 0.025) 1px, transparent 1px),
-    linear-gradient(to bottom, rgba(255, 255, 255, 0.025) 1px, transparent 1px);
+    linear-gradient(to right, rgba(255, 255, 255, 0.024) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(255, 255, 255, 0.024) 1px, transparent 1px);
   background-size: 48px 48px;
+}
+
+@keyframes ca-fade-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes ca-bid-flash {
+  0% {
+    background-color: rgba(224, 179, 65, 0.24);
+  }
+  100% {
+    background-color: transparent;
+  }
+}
+
+@keyframes ca-shimmer {
+  0% {
+    background-position: -200% 0;
+  }
+  100% {
+    background-position: 200% 0;
+  }
+}
+
+.animate-ca-fade {
+  animation: ca-fade-in 180ms var(--ease-standard) both;
+}
+
+.animate-ca-bid-flash {
+  animation: ca-bid-flash 550ms var(--ease-standard) both;
+}
+
+.ca-skeleton {
+  background: linear-gradient(
+    90deg,
+    var(--bg-surface) 25%,
+    var(--bg-surface-elevated) 50%,
+    var(--bg-surface) 75%
+  );
+  background-size: 200% 100%;
+  animation: ca-shimmer 1.4s ease-in-out infinite;
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -3,6 +3,8 @@ import type { FranchiseCode, RoomState } from '../shared/types.ts';
 import {
   AuctioneerVoiceSettings,
   buildAuctionCompleteAnnouncement,
+  buildAuctionPausedAnnouncement,
+  buildAuctionResumedAnnouncement,
   buildBidAnnouncement,
   buildGoingOnceAnnouncement,
   buildGoingTwiceAnnouncement,
@@ -100,13 +102,13 @@ export function useAuctioneerVoice({
     saveVoiceSettings(settings);
   }, [settings]);
 
-  // Immediately stop speech whenever muted, voice turned off, or paused
+  // Immediately stop speech whenever muted or voice turned off
   useEffect(() => {
-    if (settings.muted || !voiceActive || room.status === 'PAUSED') {
+    if (settings.muted || !voiceActive) {
       clearPendingSoldTimer();
       cancelAuctioneerSpeech();
     }
-  }, [settings.muted, voiceActive, room.status, clearPendingSoldTimer]);
+  }, [settings.muted, voiceActive, clearPendingSoldTimer]);
 
   // Cleanup on unmount (e.g. leaving auction room)
   useEffect(() => {
@@ -154,7 +156,8 @@ export function useAuctioneerVoice({
     }
 
     // Auction completion announcement (server-authoritative)
-    if (room.status === 'COMPLETED' && lastRoomStatusRef.current !== 'COMPLETED') {
+    const prevStatus = lastRoomStatusRef.current;
+    if (room.status === 'COMPLETED' && prevStatus !== 'COMPLETED') {
       lastRoomStatusRef.current = room.status;
       clearPendingSoldTimer();
       if (voiceActive) {
@@ -166,7 +169,33 @@ export function useAuctioneerVoice({
       }
       return;
     }
-    lastRoomStatusRef.current = room.status;
+
+    // Auction paused / resumed announcements (server-authoritative)
+    if (prevStatus === 'LIVE' && room.status === 'PAUSED') {
+      lastRoomStatusRef.current = room.status;
+      clearPendingSoldTimer();
+      cancelAuctioneerSpeech();
+      if (voiceActive) {
+        speakAuctioneer(buildAuctionPausedAnnouncement(), {
+          volume: settings.volume,
+          rate: settings.rate,
+          interrupt: true,
+        });
+      }
+      return;
+    }
+    if (prevStatus === 'PAUSED' && room.status === 'LIVE') {
+      lastRoomStatusRef.current = room.status;
+      if (voiceActive) {
+        speakAuctioneer(buildAuctionResumedAnnouncement(), {
+          volume: settings.volume,
+          rate: settings.rate,
+          interrupt: true,
+        });
+      }
+    } else {
+      lastRoomStatusRef.current = room.status;
+    }
 
     if (!lot) return;
 

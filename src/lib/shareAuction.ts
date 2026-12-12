@@ -1,4 +1,5 @@
 import type { FranchiseRoomState, SquadPlayerEntry } from '../shared/types.ts';
+import { getHeldSlotShortNote } from '../shared/types.ts';
 import { getSiteUrl } from '../config/social.ts';
 
 export type SquadCardShareOutcome = 'shared' | 'downloaded' | 'cancelled';
@@ -66,7 +67,12 @@ export function buildShareMessage(
     lines.push(`Top buys: ${formattedBuys}`);
   }
 
-  lines.push(`Squad: ${squadCount} ${squadCount === 1 ? 'player' : 'players'} | Purse left: ${purseLeft}`);
+  const heldNote = getHeldSlotShortNote(franchise.heldSlots, franchise.heldSquadSlots);
+  lines.push(
+    heldNote
+      ? `Squad: ${squadCount} ${squadCount === 1 ? 'player' : 'players'} (${heldNote}) | Purse left: ${purseLeft}`
+      : `Squad: ${squadCount} ${squadCount === 1 ? 'player' : 'players'} | Purse left: ${purseLeft}`
+  );
   lines.push(`Build your own squad: ${siteUrl}`);
 
   return lines.join('\n');
@@ -498,13 +504,29 @@ export async function renderSquadCardCanvas(
     FONT_MONO
   );
 
+  const heldNote = getHeldSlotShortNote(franchise.heldSlots, franchise.heldSquadSlots);
   ctx.fillStyle = '#94A3B8';
   ctx.font = `500 22px ${FONT_SANS}`;
   ctx.fillText(
     `${franchise.overseasCount} Overseas · ${Math.max(0, franchise.squad.length - franchise.overseasCount)} Indian`,
     padX + 34,
-    statsY + 124
+    statsY + 120
   );
+
+  if (heldNote) {
+    ctx.fillStyle = '#E0B341';
+    drawFittedSingleLine(
+      ctx,
+      heldNote,
+      padX + 34,
+      statsY + 146,
+      statWidth - 68,
+      '500',
+      16,
+      12,
+      FONT_SANS
+    );
+  }
 
   // Stat Box 2: Purse Left
   const stat2X = padX + statWidth + statGap;

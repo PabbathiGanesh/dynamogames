@@ -2,53 +2,65 @@ import { useEffect } from 'react';
 import { ArrowRight, ArrowUpRight, Mail, MessageSquare } from 'lucide-react';
 import { getActiveSocialLinks, getContactConfig } from '../config/social.ts';
 import { SocialLinks } from './SocialLinks.tsx';
+import { Button } from './ui/index.ts';
 
 interface AboutViewProps {
   onStartAuction: () => void;
 }
 
-const FEATURES: ReadonlyArray<{ number: string; title: string; description: string }> = [
+const HOW_TO_PLAY_STEPS: ReadonlyArray<{ step: string; title: string; body: string }> = [
   {
-    number: '01',
-    title: 'Solo vs 9 AI Teams',
-    description:
-      'Pick any of the 10 IPL franchises and go head-to-head against 9 smart AI managers that track budgets, squad slots, and overseas caps in real time.',
+    step: '1',
+    title: 'Pick a mode and franchise',
+    body: 'Start a solo room against 9 AI teams or create a private 6-character code to play with friends. No account or password is required.',
   },
   {
-    number: '02',
-    title: 'Multiplayer Rooms',
-    description:
-      'Create a private 6-character room code and invite friends to manage rival franchises together with synced live countdowns and guest recovery codes.',
+    step: '2',
+    title: 'Bid or skip on live lots',
+    body: 'Each valid bid resets the 10-second shot clock with IPL-style increments. Press Skip (or S on desktop) to pass on a lot cleanly.',
   },
   {
-    number: '03',
-    title: 'Live Bidding',
-    description:
-      'Experience fast-paced server-authoritative bidding with IPL-style increments, a 10-second shot clock, and automatic purse and minimum-squad protection.',
+    step: '3',
+    title: 'Manage purse and overseas slots',
+    body: 'Every franchise starts with its retained core and remaining purse. The auction table enforces the 25-player squad cap, 8 overseas slots, and minimum squad reserve.',
   },
   {
-    number: '04',
-    title: 'Auctioneer Voice',
+    step: '4',
+    title: 'Review and share your squad',
+    body: 'When the auction finishes, inspect full squads, unsold lots, and bid logs, export a CSV, or download a 1080×1920 squad card.',
+  },
+];
+
+const CAPABILITIES: ReadonlyArray<{ title: string; description: string }> = [
+  {
+    title: 'Solo vs 9 AI desks',
     description:
-      'Enable the built-in Indian English auctioneer voice with gavel knocks, live bid callouts, volume and speed controls, and a quick pronunciation test.',
+      'Play any franchise while rule-based AI managers track purses, role needs, and overseas slots in real time.',
   },
   {
-    number: '05',
-    title: 'Skip Option',
+    title: 'Multiplayer rooms',
     description:
-      'Not interested in a player? Use Skip (or press S on desktop) to pass cleanly — when all human managers skip, AI teams resolve the lot quickly.',
+      'Invite friends with a room code or WhatsApp link, sync live countdowns across devices, and keep your seat with a guest recovery code.',
   },
   {
-    number: '06',
-    title: 'Squad Reports',
+    title: 'Auctioneer voice & audio',
     description:
-      'Review full post-auction rosters, overseas counts, remaining purses, unsold player pools, complete bid histories, and downloadable CSV exports.',
+      'Optional Indian English auctioneer voice with gavel knocks, bid callouts, speed and volume sliders, and team pronunciation test.',
   },
   {
-    number: '07',
-    title: 'Share Results',
+    title: 'Fast AI resolution on skip',
     description:
-      'Share your finished squad on WhatsApp, X, Facebook, or Telegram, or download a 1080×1920 story card ready for Instagram Stories and WhatsApp Status.',
+      'When every human manager skips a lot, AI teams settle the lot right away and record the outcome in Bid activity.',
+  },
+  {
+    title: 'Full squad reports & CSV export',
+    description:
+      'Inspect every team’s retained players, auction buys, remaining purse, unsold lots, and complete timestamped bid history.',
+  },
+  {
+    title: 'Shareable squad cards',
+    description:
+      'Share your finished squad on WhatsApp, X, Facebook, or Telegram, or save a 1080×1920 PNG card for Stories and Status.',
   },
 ];
 
@@ -69,73 +81,84 @@ export function AboutView({ onStartAuction }: AboutViewProps) {
   }, []);
 
   return (
-    <div className="max-w-[1080px] mx-auto px-4 sm:px-6 py-10 sm:py-14 space-y-12 sm:space-y-16">
-      {/* Section 1: What is Cricket Arena */}
-      <section className="space-y-6 pb-10 border-b border-[#1F2B38]">
-        <div className="text-xs font-medium text-[#D4AF37]">About Cricket Arena</div>
-        <h1 className="font-display text-3xl sm:text-5xl font-bold tracking-tight text-white max-w-3xl">
-          Fan-Made IPL 2027 Mock Auction Simulator
+    <div className="max-w-[1040px] mx-auto px-4 sm:px-6 py-10 sm:py-14 space-y-12 sm:space-y-16">
+      {/* Section 1: Intro */}
+      <section className="space-y-5 pb-10 border-b border-[#222E3E]">
+        <div className="text-xs font-medium text-[#8899AE]">About Cricket Arena</div>
+        <h1 className="font-display text-3xl sm:text-5xl font-bold tracking-tight text-[#F3F6FA] max-w-3xl leading-[1.06]">
+          Run your own IPL 2027 auction room in the browser
         </h1>
-        <p className="text-sm sm:text-base text-[#CBD5E1] leading-relaxed max-w-2xl">
-          Cricket Arena lets cricket fans step into the auction room and build their dream IPL 2027
-          franchise squad right in the browser. Jump in instantly as a guest with no sign-up
-          required, manage official remaining purses and retained cores, and compete against AI
-          franchises or friends in real time.
+        <p className="text-sm sm:text-base text-[#A3B2C6] leading-relaxed max-w-2xl">
+          Cricket Arena is a fan-made IPL 2027 mock auction game. Jump in as a guest with no sign-up,
+          take charge of a franchise’s remaining purse and retained core, and bid against 9 AI desks
+          or friends in real time.
         </p>
         <div className="pt-1">
-          <button
-            type="button"
-            onClick={onStartAuction}
-            className="inline-flex items-center gap-2 px-5 py-3 text-sm font-semibold text-white bg-[#16A34A] hover:bg-[#15803D] rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-          >
-            <span>Start an Auction</span>
-            <ArrowRight className="w-4 h-4" />
-          </button>
+          <Button variant="primary" size="lg" onClick={onStartAuction}>
+            <span>Start an auction</span>
+            <ArrowRight className="w-4 h-4" aria-hidden="true" />
+          </Button>
         </div>
       </section>
 
-      {/* Section 2: Features */}
-      <section className="space-y-6">
-        <div className="space-y-2">
-          <h2 className="font-display text-2xl sm:text-3xl font-bold text-white">
-            What You Can Do
+      {/* Section 2: How to Play */}
+      <section id="how-to-play" className="scroll-mt-24 space-y-6">
+        <div className="space-y-1.5">
+          <h2 className="font-display text-2xl sm:text-3xl font-bold text-[#F3F6FA] tracking-tight">
+            How to play
           </h2>
-          <p className="text-sm text-[#94A3B8] max-w-2xl">
-            Built for authentic IPL auction strategy on desktop, tablet, and mobile.
+          <p className="text-sm text-[#A3B2C6] max-w-xl">
+            Four quick steps from choosing your team to finishing your squad.
           </p>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-          {FEATURES.map((feature, idx) => (
-            <div
-              key={feature.number}
-              className={`bg-[#111922] border border-[#1F2B38] rounded-xl p-5 sm:p-6 space-y-2.5 ${
-                idx === 0 ? 'md:col-span-2 lg:col-span-2' : ''
-              }`}
-            >
-              <div className="font-mono text-xs font-semibold text-[#D4AF37] tabular-nums">
-                {feature.number}
+        <ol className="bg-[#121923] border border-[#222E3E] rounded-xl divide-y divide-[#222E3E]">
+          {HOW_TO_PLAY_STEPS.map((item) => (
+            <li key={item.step} className="p-5 sm:p-6 flex items-start gap-4">
+              <span className="w-7 h-7 rounded-lg bg-[#182230] border border-[#314258] font-mono text-xs font-bold text-[#E0B341] inline-flex items-center justify-center shrink-0 mt-0.5">
+                {item.step}
+              </span>
+              <div className="min-w-0">
+                <h3 className="text-base font-semibold text-[#F3F6FA]">{item.title}</h3>
+                <p className="text-sm text-[#A3B2C6] mt-1 leading-relaxed">{item.body}</p>
               </div>
-              <h3 className="text-base font-semibold text-white">{feature.title}</h3>
-              <p className="text-xs sm:text-sm text-[#94A3B8] leading-relaxed">
-                {feature.description}
-              </p>
+            </li>
+          ))}
+        </ol>
+      </section>
+
+      {/* Section 3: What's Included */}
+      <section className="space-y-6">
+        <div className="space-y-1.5">
+          <h2 className="font-display text-2xl sm:text-3xl font-bold text-[#F3F6FA] tracking-tight">
+            What’s included
+          </h2>
+          <p className="text-sm text-[#A3B2C6] max-w-xl">
+            Designed for clear, fast auction play on phone, tablet, and desktop.
+          </p>
+        </div>
+
+        <div className="bg-[#121923] border border-[#222E3E] rounded-xl grid grid-cols-1 md:grid-cols-2 divide-y md:divide-y-0 md:gap-px md:bg-[#222E3E] overflow-hidden">
+          {CAPABILITIES.map((item) => (
+            <div key={item.title} className="bg-[#121923] p-5 sm:p-6 space-y-1.5">
+              <h3 className="text-base font-semibold text-[#F3F6FA]">{item.title}</h3>
+              <p className="text-sm text-[#A3B2C6] leading-relaxed">{item.description}</p>
             </div>
           ))}
         </div>
       </section>
 
-      {/* Section 3: Contact Us & Social Links (empty links hidden automatically) */}
+      {/* Section 4: Contact Us & Social Links (empty links hidden automatically) */}
       {hasContactSection && (
-        <section id="contact" className="scroll-mt-24 space-y-5 pt-4 border-t border-[#1F2B38]">
-          <div className="space-y-1.5">
-            <h2 className="font-display text-2xl sm:text-3xl font-bold text-white">
-              Contact Us
+        <section id="contact" className="scroll-mt-24 space-y-5 pt-8 border-t border-[#222E3E]">
+          <div className="space-y-1">
+            <h2 className="font-display text-2xl sm:text-3xl font-bold text-[#F3F6FA] tracking-tight">
+              Contact us
             </h2>
-            <p className="text-sm text-[#94A3B8]">
+            <p className="text-sm text-[#A3B2C6]">
               {hasDirectContact
-                ? 'Send feedback, report a bug, or follow us for updates.'
-                : 'Follow us for updates'}
+                ? 'Send feedback, report a bug, or follow along for updates.'
+                : 'Follow us for updates and community rooms.'}
             </p>
           </div>
 
@@ -146,19 +169,19 @@ export function AboutView({ onStartAuction }: AboutViewProps) {
                   href={contact.formUrl}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="inline-flex items-center gap-2 px-4 py-3 text-sm font-semibold text-[#0A0F14] bg-[#D4AF37] hover:bg-[#EAB308] rounded-lg transition-colors whitespace-nowrap shrink-0"
+                  className="min-h-[44px] inline-flex items-center gap-2 px-4 py-2.5 text-sm font-semibold text-[#0B1017] bg-[#E0B341] hover:bg-[#ECC35A] rounded-[10px] transition-colors whitespace-nowrap shrink-0"
                 >
-                  <MessageSquare className="w-4 h-4 shrink-0" />
+                  <MessageSquare className="w-4 h-4 shrink-0" aria-hidden="true" />
                   <span>Send feedback / report a bug</span>
-                  <ArrowUpRight className="w-4 h-4 shrink-0" />
+                  <ArrowUpRight className="w-4 h-4 shrink-0" aria-hidden="true" />
                 </a>
               )}
               {contact.email && (
                 <a
                   href={`mailto:${contact.email}`}
-                  className="inline-flex items-center gap-2 px-4 py-3 text-sm font-semibold text-white bg-[#111922] hover:bg-[#17222E] border border-[#1F2B38] hover:border-[#2B3B4E] rounded-lg transition-colors whitespace-nowrap shrink-0"
+                  className="min-h-[44px] inline-flex items-center gap-2 px-4 py-2.5 text-sm font-semibold text-[#F3F6FA] bg-[#182230] hover:bg-[#223044] border border-[#314258] rounded-[10px] transition-colors whitespace-nowrap shrink-0"
                 >
-                  <Mail className="w-4 h-4 text-[#D4AF37] shrink-0" />
+                  <Mail className="w-4 h-4 text-[#A3B2C6] shrink-0" aria-hidden="true" />
                   <span>{contact.email}</span>
                 </a>
               )}
@@ -169,13 +192,24 @@ export function AboutView({ onStartAuction }: AboutViewProps) {
         </section>
       )}
 
-      {/* Section 4: Disclaimer */}
-      <section className="bg-[#111922] border border-[#1F2B38] rounded-xl p-5 sm:p-6 space-y-2">
-        <h2 className="text-sm font-semibold text-white">Disclaimer</h2>
-        <p className="text-xs sm:text-sm text-[#94A3B8] leading-relaxed">
-          Cricket Arena is a fan-made game and is not affiliated with, endorsed by, or connected to
-          the IPL, BCCI or any franchise.
-        </p>
+      {/* Section 5: Data & sources + Disclaimer */}
+      <section className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-2">
+        <div className="bg-[#121923] border border-[#222E3E] rounded-xl p-5 sm:p-6 space-y-2">
+          <h2 className="text-sm font-semibold text-[#F3F6FA]">Data &amp; sources</h2>
+          <p className="text-xs sm:text-sm text-[#A3B2C6] leading-relaxed">
+            Player pools, auction sets, retained squads, and starting purses reflect publicly
+            announced IPL 2027 auction information. Retention prices that were not publicly
+            disclosed are shown as Undisclosed.
+          </p>
+        </div>
+
+        <div className="bg-[#121923] border border-[#222E3E] rounded-xl p-5 sm:p-6 space-y-2">
+          <h2 className="text-sm font-semibold text-[#F3F6FA]">Disclaimer</h2>
+          <p className="text-xs sm:text-sm text-[#A3B2C6] leading-relaxed">
+            Cricket Arena is a fan-made game and is not affiliated with, endorsed by, or connected
+            to the IPL, BCCI or any franchise.
+          </p>
+        </div>
       </section>
     </div>
   );

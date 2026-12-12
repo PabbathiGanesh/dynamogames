@@ -7,21 +7,33 @@ import {
   FranchiseCode,
   FranchiseSquadSummary,
   GuestSession,
+  HostRole,
   Player,
+  RejoinableRoomSummary,
   RoomState,
 } from './shared/types.ts';
 import { api, ApiError } from './lib/api.ts';
 import { AboutView } from './components/AboutView.tsx';
 import { AdminDashboardView } from './components/AdminDashboardView.tsx';
 import { FranchiseSquadView } from './components/FranchiseSquadView.tsx';
-import { HomeView } from './components/HomeView.tsx';
+import { HomeLaunchRequest, HomeView, LaunchModalIntent } from './components/HomeView.tsx';
 import { LiveAuctionView } from './components/LiveAuctionView.tsx';
 import { LobbyView } from './components/LobbyView.tsx';
+import { NotFoundView } from './components/NotFoundView.tsx';
 import { PlayerDatabaseView } from './components/PlayerDatabaseView.tsx';
 import { ResultsView } from './components/ResultsView.tsx';
 import { SocialLinks } from './components/SocialLinks.tsx';
+import { BrandLogo, Button, ErrorState, ToastProvider } from './components/ui/index.ts';
 
-type AppView = 'HOME' | 'FRANCHISES' | 'ROOM' | 'PLAYERS' | 'RESULTS' | 'ABOUT' | 'ADMIN';
+type AppView =
+  | 'HOME'
+  | 'FRANCHISES'
+  | 'ROOM'
+  | 'PLAYERS'
+  | 'RESULTS'
+  | 'ABOUT'
+  | 'ADMIN'
+  | 'NOT_FOUND';
 
 const DEFAULT_RULES: AuctionRules = {
   maxSquadSize: 25,
@@ -78,6 +90,26 @@ function isAboutRoutePath(): boolean {
   }
 }
 
+function isUnknownRoutePath(): boolean {
+  try {
+    const raw = window.location.pathname.replace(/\/+$/, '').toLowerCase();
+    const pathname = raw === '' ? '/' : raw;
+    if (pathname === '/' || pathname === '/about' || pathname === '/admin' || pathname === '/control-room') {
+      return false;
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function resolveInitialViewFromLocation(): AppView {
+  if (isAdminRoutePath()) return 'ADMIN';
+  if (isAboutRoutePath()) return 'ABOUT';
+  if (isUnknownRoutePath()) return 'NOT_FOUND';
+  return 'HOME';
+}
+
 function syncPublicPathname(
   targetPath: '/' | '/about',
   usePush = false,
@@ -122,8 +154,9 @@ function clearAdminRoutePathIfPresent() {
 }
 
 export default function App() {
-  const [view, setView] = useState<AppView>(() =>
-    isAdminRoutePath() ? 'ADMIN' : isAboutRoutePath() ? 'ABOUT' : 'HOME'
+  const [view, setView] = useState<AppView>(() => resolveInitialViewFromLocation());
+  const [notFoundPath, setNotFoundPath] = useState<string>(() =>
+    typeof window !== 'undefined' ? window.location.pathname : '/'
   );
   // Guest identity restored from server-verified HttpOnly cookie (never stored in localStorage)
   const [guest, setGuest] = useState<GuestSession | null>(null);
@@ -140,17 +173,23 @@ export default function App() {
   const [rules, setRules] = useState<AuctionRules>(DEFAULT_RULES);
   const [completedAuctions, setCompletedAuctions] = useState<CompletedAuctionSummary[]>([]);
   const [selectedResultId, setSelectedResultId] = useState<string | null>(null);
+  const [publicDataLoading, setPublicDataLoading] = useState(true);
+  const [publicDataError, setPublicDataError] = useState<string | null>(null);
 
   const [room, setRoom] = useState<RoomState | null>(null);
+  const [rejoinableRoom, setRejoinableRoom] = useState<RejoinableRoomSummary | null>(null);
+  const [rejoinNotice, setRejoinNotice] = useState<string | null>(null);
   const [wsConnected, setWsConnected] = useState(false);
   const [clockOffsetMs, setClockOffsetMs] = useState(0);
   const [bidError, setBidError] = useState<string | null>(null);
+  const [launchRequest, setLaunchRequest] = useState<HomeLaunchRequest | null>(null);
 
   const wsRef = useRef<WebSocket | null>(null);
   const reconnectTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const loadPublicData = useCallback(async (modeOverride?: DataMode) => {
     const modeToUse = modeOverride ?? squadsDataMode;
+    setPublicDataLoading(true);
     try {
       const [fRes, sRes, pRes, rRes, cRes] = await Promise.all([
         api.getFranchises(),
@@ -164,14 +203,74 @@ export default function App() {
       setPlayers(pRes.players);
       setRules(rRes.rules);
       setCompletedAuctions(cRes.auctions);
-    } catch {
-      // Server temporarily unreachable; keep current state
+      setPublicDataError(null);
+    } catch (err) {
+      setPublicDataError(
+        err instanceof Error ? err.message : 'Unable to reach the Cricket Arena server.'
+      );
+    } finally {
+      setPublicDataLoading(false);
     }
   }, [squadsDataMode]);
 
   useEffect(() => {
     loadPublicData();
   }, [loadPublicData]);
+
+  // Keep page <title> and <meta name="description"> synced to the active view
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+
+    const metaByView: Record<AppView, { title: string; description: string }> = {
+      HOME: {
+        title: 'Cricket Arena – IPL Auction 2027',
+        description:
+          'Run a live IPL 2027 mock auction solo against 9 AI desks or in multiplayer rooms with friends. Manage purses, retained squads, and overseas slots.',
+      },
+      FRANCHISES: {
+        title: `${selectedFranchiseCode} Squad & Purse – Cricket Arena`,
+        description:
+          'Inspect all 10 IPL 2027 franchise squads, remaining purses, open squad slots, overseas slots, and retained cores.',
+      },
+      PLAYERS: {
+        title: 'IPL 2027 Players Directory – Cricket Arena',
+        description:
+          'Search and filter the full IPL 2027 player pool by auction set, role, franchise, base price, and capped status.',
+      },
+      RESULTS: {
+        title: 'Auction Results & Squad Reports – Cricket Arena',
+        description:
+          'Review completed IPL 2027 auction squads, top buys, unsold lots, full bid logs, shareable squad cards, and CSV exports.',
+      },
+      ABOUT: {
+        title: 'About & How to Play – Cricket Arena',
+        description:
+          'Learn how to play Cricket Arena IPL Auction 2027, review auction rules and data sources, or contact us.',
+      },
+      ROOM: {
+        title: room
+          ? `${room.status === 'LOBBY' ? 'Lobby' : 'Live Auction'} (${room.code}) – Cricket Arena`
+          : 'Live Auction Room – Cricket Arena',
+        description:
+          'Live IPL 2027 auction room with real-time bidding, 10-second countdown, Skip option, auctioneer voice, and purse tracking.',
+      },
+      ADMIN: {
+        title: 'Control Room – Cricket Arena',
+        description: 'Administrator dashboard for managing IPL 2027 players, purses, and rules.',
+      },
+      NOT_FOUND: {
+        title: 'Page Not Found – Cricket Arena',
+        description: 'The requested Cricket Arena page could not be found.',
+      },
+    };
+
+    const meta = metaByView[view];
+    document.title = meta.title;
+    const descEl = document.querySelector('meta[name="description"]');
+    if (descEl) {
+      descEl.setAttribute('content', meta.description);
+    }
+  }, [view, selectedFranchiseCode, room?.code, room?.status]);
 
   // Automatically restore guest session and active room on page load / refresh
   useEffect(() => {
@@ -186,6 +285,7 @@ export default function App() {
         if (me.authenticated && me.session) {
           setGuest(me.session);
           setSessionNotice(null);
+          setRejoinableRoom(me.rejoinableRoom ?? null);
 
           if (urlRoomCode) {
             try {
@@ -193,6 +293,8 @@ export default function App() {
               if (cancelled) return;
               setClockOffsetMs(Date.now() - joined.room.serverTime);
               setRoom(joined.room);
+              setRejoinableRoom(null);
+              setRejoinNotice(null);
               syncRoomQueryParam(joined.room.code);
               setView('ROOM');
               return;
@@ -202,9 +304,10 @@ export default function App() {
             }
           }
 
-          if (me.activeRoom && !isAdminRoutePath() && !isAboutRoutePath()) {
+          if (me.activeRoom && !isAdminRoutePath() && !isAboutRoutePath() && !isUnknownRoutePath()) {
             setClockOffsetMs(Date.now() - me.activeRoom.serverTime);
             setRoom(me.activeRoom);
+            setRejoinableRoom(null);
             syncRoomQueryParam(me.activeRoom.code);
             setView('ROOM');
           }
@@ -242,13 +345,11 @@ export default function App() {
     restoreSession();
 
     const handlePopState = () => {
-      if (isAdminRoutePath()) {
-        setView('ADMIN');
-      } else if (isAboutRoutePath()) {
-        setView('ABOUT');
-      } else {
-        setView('HOME');
+      const nextView = resolveInitialViewFromLocation();
+      if (nextView === 'NOT_FOUND') {
+        setNotFoundPath(window.location.pathname);
       }
+      setView(nextView);
     };
     window.addEventListener('popstate', handlePopState);
 
@@ -258,11 +359,11 @@ export default function App() {
     };
   }, []);
 
-  const navigatePublicView = useCallback((next: Exclude<AppView, 'ADMIN'>) => {
+  const navigatePublicView = useCallback((next: Exclude<AppView, 'ADMIN' | 'NOT_FOUND'>) => {
     if (next === 'ABOUT') {
       syncPublicPathname('/about', true);
     } else {
-      syncPublicPathname('/', isAboutRoutePath());
+      syncPublicPathname('/', isAboutRoutePath() || isUnknownRoutePath());
     }
     setView(next);
   }, []);
@@ -271,6 +372,7 @@ export default function App() {
     (attemptedRoomCode?: string | null) => {
       setGuest(null);
       setRoom(null);
+      setRejoinableRoom(null);
       setBidError(null);
       if (attemptedRoomCode) {
         setPendingRoomCode(attemptedRoomCode.trim().toUpperCase());
@@ -296,6 +398,7 @@ export default function App() {
 
   const handleRoomUnavailable = useCallback((message?: string) => {
     setRoom(null);
+    setRejoinableRoom(null);
     setBidError(null);
     setWsConnected(false);
     syncRoomQueryParam(null);
@@ -460,6 +563,8 @@ export default function App() {
     if (res.activeRoom) {
       setClockOffsetMs(Date.now() - res.activeRoom.serverTime);
       setRoom(res.activeRoom);
+      setRejoinableRoom(null);
+      setRejoinNotice(null);
       syncRoomQueryParam(res.activeRoom.code);
       setView('ROOM');
     }
@@ -482,6 +587,8 @@ export default function App() {
     await api.logoutGuest().catch(() => {});
     setGuest(null);
     setRoom(null);
+    setRejoinableRoom(null);
+    setRejoinNotice(null);
     setPendingRoomCode(null);
     setSessionNotice(null);
     syncRoomQueryParam(null);
@@ -504,6 +611,8 @@ export default function App() {
       });
       setClockOffsetMs(Date.now() - res.room.serverTime);
       setRoom(res.room);
+      setRejoinableRoom(null);
+      setRejoinNotice(null);
       syncRoomQueryParam(res.room.code);
       setView('ROOM');
     } catch (err) {
@@ -550,6 +659,8 @@ export default function App() {
       setPendingRoomCode(null);
       setClockOffsetMs(Date.now() - res.room.serverTime);
       setRoom(res.room);
+      setRejoinableRoom(null);
+      setRejoinNotice(null);
       syncRoomQueryParam(res.room.code);
       setView('ROOM');
     } catch (err) {
@@ -589,10 +700,28 @@ export default function App() {
     }
   };
 
-  const handleToggleAllowSkip = async (allowSkip: boolean) => {
+  const handleUpdateRoomSettings = async (settings: {
+    allowSkip?: boolean;
+    allowLateJoin?: boolean;
+    hostRole?: HostRole;
+  }) => {
     if (!guest || !room) return;
     try {
-      const res = await api.updateRoomSettings(room.code, { allowSkip });
+      const res = await api.updateRoomSettings(room.code, settings);
+      setRoom(res.room);
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 401) {
+        handleGuestSessionExpired(room.code);
+        return;
+      }
+      throw err;
+    }
+  };
+
+  const handleTransferHost = async (targetGuestId: string) => {
+    if (!guest || !room) return;
+    try {
+      const res = await api.transferHost(room.code, targetGuestId);
       setRoom(res.room);
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) {
@@ -719,8 +848,26 @@ export default function App() {
   };
 
   const handleLeaveRoom = async () => {
-    if (guest && room) {
-      await api.leaveRoom(room.code).catch(() => {});
+    const leavingRoom = room;
+    let leaveRes: { ok: boolean; reserved?: boolean; roomCode?: string } | null = null;
+    if (guest && leavingRoom) {
+      leaveRes = await api.leaveRoom(leavingRoom.code).catch(() => null);
+    }
+    if (leaveRes?.reserved && leavingRoom && guest) {
+      const me = leavingRoom.participants.find((p) => p.guestId === guest.guestId);
+      setRejoinableRoom({
+        code: leavingRoom.code,
+        name: leavingRoom.name,
+        mode: leavingRoom.mode,
+        status: leavingRoom.status === 'PAUSED' ? 'PAUSED' : 'LIVE',
+        franchiseCode: me?.franchiseCode ?? null,
+      });
+      setRejoinNotice(
+        `You left room ${leavingRoom.code} — your team stays reserved. Rejoin anytime with code ${leavingRoom.code}.`
+      );
+    } else {
+      setRejoinableRoom(null);
+      setRejoinNotice(null);
     }
     setRoom(null);
     syncRoomQueryParam(null);
@@ -751,30 +898,168 @@ export default function App() {
     }, 60);
   };
 
-  return (
-    <div className="min-h-screen flex flex-col bg-[#0A0F14] text-[#F1F5F9]">
-      {/* Strict 3-Zone Top Bar Contract */}
-      <header className="sticky top-0 z-40 bg-[#0A0F14]/95 backdrop-blur-md border-b border-[#1F2B38]">
-        <div className="max-w-[1360px] mx-auto px-6 h-16 flex items-center justify-between gap-8">
-          {/* Zone 1: Single-line Brand Wordmark */}
-          <button
-            type="button"
-            onClick={() => navigatePublicView('HOME')}
-            className="font-display text-xl font-bold tracking-wide text-white hover:text-[#D4AF37] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-          >
-            Cricket Arena
-          </button>
+  const triggerHomeModal = useCallback(
+    (intent: LaunchModalIntent) => {
+      syncPublicPathname('/', isAboutRoutePath());
+      setView('HOME');
+      setLaunchRequest({ intent, nonce: Date.now() });
+    },
+    []
+  );
 
-          {/* Zone 2: Clean Single-Line Nav Links */}
+  return (
+    <ToastProvider>
+      <div className="min-h-screen flex flex-col bg-[#0B1017] text-[#F3F6FA]">
+        {/* Strict 3-Zone Top Bar */}
+        <header className="sticky top-0 z-40 bg-[#0B1017]/95 backdrop-blur-md border-b border-[#222E3E]">
+          <div className="max-w-[1360px] mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4 sm:gap-8">
+            {/* Zone 1: Brand Mark & Wordmark */}
+            <button
+              type="button"
+              onClick={() => navigatePublicView('HOME')}
+              className="hover:opacity-90 transition-opacity whitespace-nowrap shrink-0 cursor-pointer"
+              aria-label="Cricket Arena Home"
+            >
+              <BrandLogo />
+            </button>
+
+            {/* Zone 2: Clean Single-Line Nav Links */}
+            <nav
+              aria-label="Primary navigation"
+              className="hidden md:flex items-center gap-6 lg:gap-7 text-sm font-medium text-[#A3B2C6]"
+            >
+              <button
+                type="button"
+                onClick={() => navigatePublicView('HOME')}
+                className={`py-2 hover:text-[#F3F6FA] transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                  view === 'HOME'
+                    ? 'text-[#F3F6FA] underline underline-offset-8 decoration-[#E0B341] decoration-2'
+                    : ''
+                }`}
+              >
+                Home
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  navigatePublicView('FRANCHISES');
+                  loadPublicData();
+                }}
+                className={`py-2 hover:text-[#F3F6FA] transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                  view === 'FRANCHISES'
+                    ? 'text-[#F3F6FA] underline underline-offset-8 decoration-[#E0B341] decoration-2'
+                    : ''
+                }`}
+              >
+                Franchises
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  navigatePublicView('PLAYERS');
+                  loadPublicData();
+                }}
+                className={`py-2 hover:text-[#F3F6FA] transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                  view === 'PLAYERS'
+                    ? 'text-[#F3F6FA] underline underline-offset-8 decoration-[#E0B341] decoration-2'
+                    : ''
+                }`}
+              >
+                Players
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  clearAdminRoutePathIfPresent();
+                  handleOpenResults();
+                }}
+                className={`py-2 hover:text-[#F3F6FA] transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                  view === 'RESULTS'
+                    ? 'text-[#F3F6FA] underline underline-offset-8 decoration-[#E0B341] decoration-2'
+                    : ''
+                }`}
+              >
+                Results
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  clearAdminRoutePathIfPresent();
+                  handleNavHowToPlay();
+                }}
+                className="py-2 hover:text-[#F3F6FA] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                How to Play
+              </button>
+              <button
+                type="button"
+                onClick={() => navigatePublicView('ABOUT')}
+                className={`py-2 hover:text-[#F3F6FA] transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                  view === 'ABOUT'
+                    ? 'text-[#F3F6FA] underline underline-offset-8 decoration-[#E0B341] decoration-2'
+                    : ''
+                }`}
+              >
+                About
+              </button>
+              {adminAuthenticated && (
+                <button
+                  type="button"
+                  onClick={() => setView('ADMIN')}
+                  className={`py-2 hover:text-[#F3F6FA] transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                    view === 'ADMIN'
+                      ? 'text-[#F3F6FA] underline underline-offset-8 decoration-[#E0B341] decoration-2'
+                      : ''
+                  }`}
+                >
+                  Control Room
+                </button>
+              )}
+            </nav>
+
+            {/* Zone 3: Single Action */}
+            <div className="shrink-0">
+              {room && guest ? (
+                <Button
+                  variant="primary"
+                  size="sm"
+                  onClick={() => setView('ROOM')}
+                  className="min-h-[40px] px-3.5"
+                >
+                  Room <span className="font-mono">{room.code}</span>
+                </Button>
+              ) : guest ? (
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => triggerHomeModal('auth')}
+                  className="min-h-[40px] px-3.5 max-w-[140px] truncate"
+                >
+                  <span className="truncate">{guest.username}</span>
+                </Button>
+              ) : (
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => triggerHomeModal('auth')}
+                  className="min-h-[40px] px-3.5"
+                >
+                  Sign in
+                </Button>
+              )}
+            </div>
+          </div>
+
+          {/* Mobile Accessible Nav (44px tap targets) */}
           <nav
-            aria-label="Primary navigation"
-            className="hidden md:flex items-center gap-7 text-sm font-medium text-[#94A3B8]"
+            aria-label="Mobile navigation"
+            className="md:hidden border-t border-[#222E3E] px-2 flex items-center text-xs font-medium text-[#A3B2C6] overflow-x-auto gap-1"
           >
             <button
               type="button"
               onClick={() => navigatePublicView('HOME')}
-              className={`hover:text-white transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                view === 'HOME' ? 'text-white underline underline-offset-8 decoration-[#16A34A] decoration-2' : ''
+              className={`min-h-[44px] px-3 inline-flex items-center whitespace-nowrap shrink-0 cursor-pointer ${
+                view === 'HOME' ? 'text-[#F3F6FA] font-semibold' : ''
               }`}
             >
               Home
@@ -785,8 +1070,8 @@ export default function App() {
                 navigatePublicView('FRANCHISES');
                 loadPublicData();
               }}
-              className={`hover:text-white transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                view === 'FRANCHISES' ? 'text-white underline underline-offset-8 decoration-[#16A34A] decoration-2' : ''
+              className={`min-h-[44px] px-3 inline-flex items-center whitespace-nowrap shrink-0 cursor-pointer ${
+                view === 'FRANCHISES' ? 'text-[#F3F6FA] font-semibold' : ''
               }`}
             >
               Franchises
@@ -797,8 +1082,8 @@ export default function App() {
                 navigatePublicView('PLAYERS');
                 loadPublicData();
               }}
-              className={`hover:text-white transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                view === 'PLAYERS' ? 'text-white underline underline-offset-8 decoration-[#16A34A] decoration-2' : ''
+              className={`min-h-[44px] px-3 inline-flex items-center whitespace-nowrap shrink-0 cursor-pointer ${
+                view === 'PLAYERS' ? 'text-[#F3F6FA] font-semibold' : ''
               }`}
             >
               Players
@@ -809,8 +1094,8 @@ export default function App() {
                 clearAdminRoutePathIfPresent();
                 handleOpenResults();
               }}
-              className={`hover:text-white transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                view === 'RESULTS' ? 'text-white underline underline-offset-8 decoration-[#16A34A] decoration-2' : ''
+              className={`min-h-[44px] px-3 inline-flex items-center whitespace-nowrap shrink-0 cursor-pointer ${
+                view === 'RESULTS' ? 'text-[#F3F6FA] font-semibold' : ''
               }`}
             >
               Results
@@ -821,15 +1106,15 @@ export default function App() {
                 clearAdminRoutePathIfPresent();
                 handleNavHowToPlay();
               }}
-              className="hover:text-white transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              className="min-h-[44px] px-3 inline-flex items-center whitespace-nowrap shrink-0 cursor-pointer"
             >
               How to Play
             </button>
             <button
               type="button"
               onClick={() => navigatePublicView('ABOUT')}
-              className={`hover:text-white transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                view === 'ABOUT' ? 'text-white underline underline-offset-8 decoration-[#16A34A] decoration-2' : ''
+              className={`min-h-[44px] px-3 inline-flex items-center whitespace-nowrap shrink-0 cursor-pointer ${
+                view === 'ABOUT' ? 'text-[#F3F6FA] font-semibold' : ''
               }`}
             >
               About
@@ -838,118 +1123,29 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => setView('ADMIN')}
-                className={`hover:text-white transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                  view === 'ADMIN' ? 'text-white underline underline-offset-8 decoration-[#D4AF37] decoration-2' : ''
+                className={`min-h-[44px] px-3 inline-flex items-center whitespace-nowrap shrink-0 cursor-pointer ${
+                  view === 'ADMIN' ? 'text-[#E0B341] font-semibold' : ''
                 }`}
               >
                 Control Room
               </button>
             )}
           </nav>
-
-          {/* Zone 3: Single Primary Action */}
-          <div className="shrink-0">
-            {room && guest ? (
-              <button
-                type="button"
-                onClick={() => setView('ROOM')}
-                className="px-4 py-2 text-xs font-semibold text-white bg-[#16A34A] hover:bg-[#15803D] rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-              >
-                Room {room.code}
-              </button>
-            ) : guest ? (
-              <button
-                type="button"
-                onClick={() => setView('HOME')}
-                className="px-4 py-2 text-xs font-semibold text-[#0A0F14] bg-[#D4AF37] hover:bg-[#EAB308] rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-              >
-                {guest.username}
-              </button>
-            ) : (
-              <button
-                type="button"
-                onClick={() => {
-                  setView('HOME');
-                  setTimeout(() => document.getElementById('guest-username')?.focus(), 60);
-                }}
-                className="px-4 py-2 text-xs font-semibold text-white bg-[#16A34A] hover:bg-[#15803D] rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-              >
-                Enter as Guest
-              </button>
-            )}
-          </div>
-        </div>
-
-        {/* Mobile Compact Nav */}
-        <div className="md:hidden border-t border-[#1F2B38] px-4 py-2 flex items-center justify-between text-xs font-medium text-[#94A3B8] overflow-x-auto gap-4">
-          <button
-            type="button"
-            onClick={() => navigatePublicView('HOME')}
-            className={`whitespace-nowrap shrink-0 ${view === 'HOME' ? 'text-white' : ''}`}
-          >
-            Home
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              navigatePublicView('FRANCHISES');
-              loadPublicData();
-            }}
-            className={`whitespace-nowrap shrink-0 ${view === 'FRANCHISES' ? 'text-white' : ''}`}
-          >
-            Franchises
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              navigatePublicView('PLAYERS');
-              loadPublicData();
-            }}
-            className={`whitespace-nowrap shrink-0 ${view === 'PLAYERS' ? 'text-white' : ''}`}
-          >
-            Players
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              clearAdminRoutePathIfPresent();
-              handleOpenResults();
-            }}
-            className={`whitespace-nowrap shrink-0 ${view === 'RESULTS' ? 'text-white' : ''}`}
-          >
-            Results
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              clearAdminRoutePathIfPresent();
-              handleNavHowToPlay();
-            }}
-            className="whitespace-nowrap shrink-0"
-          >
-            How to Play
-          </button>
-          <button
-            type="button"
-            onClick={() => navigatePublicView('ABOUT')}
-            className={`whitespace-nowrap shrink-0 ${view === 'ABOUT' ? 'text-white' : ''}`}
-          >
-            About
-          </button>
-          {adminAuthenticated && (
-            <button
-              type="button"
-              onClick={() => setView('ADMIN')}
-              className={`whitespace-nowrap shrink-0 ${view === 'ADMIN' ? 'text-[#D4AF37]' : ''}`}
-            >
-              Control Room
-            </button>
-          )}
-        </div>
-      </header>
+        </header>
 
       {/* Main Content */}
       <main className="flex-1">
+        {publicDataError && franchises.length === 0 && view !== 'ADMIN' && view !== 'NOT_FOUND' && (
+          <div className="max-w-[1280px] mx-auto px-4 sm:px-6 pt-6">
+            <ErrorState
+              title="Couldn’t load IPL 2027 data"
+              message={publicDataError}
+              onRetry={() => loadPublicData()}
+              retryLabel="Retry"
+            />
+          </div>
+        )}
+
         {view === 'HOME' && (
           <HomeView
             guest={guest}
@@ -959,7 +1155,10 @@ export default function App() {
             franchises={franchises}
             franchiseSquads={franchiseSquads}
             room={room}
+            rejoinableRoom={rejoinableRoom}
+            rejoinNotice={rejoinNotice}
             completedAuctions={completedAuctions}
+            launchRequest={launchRequest}
             onEnterGuest={handleEnterGuest}
             onRecoverGuest={handleRecoverGuest}
             onRotateRecoveryCode={handleRotateRecoveryCode}
@@ -969,6 +1168,7 @@ export default function App() {
               syncRoomQueryParam(null);
             }}
             onClearSessionNotice={() => setSessionNotice(null)}
+            onClearRejoinNotice={() => setRejoinNotice(null)}
             onCreateRoom={handleCreateRoom}
             onJoinRoom={handleJoinRoom}
             onReturnToRoom={room && guest ? () => setView('ROOM') : undefined}
@@ -1002,7 +1202,7 @@ export default function App() {
               wsConnected={wsConnected}
               onSelectFranchise={handleSelectFranchise}
               onToggleReady={handleToggleReady}
-              onToggleAllowSkip={handleToggleAllowSkip}
+              onUpdateRoomSettings={handleUpdateRoomSettings}
               onStartAuction={handleStartAuction}
               onLeaveRoom={handleLeaveRoom}
             />
@@ -1020,6 +1220,8 @@ export default function App() {
               onPrevPlayer={handlePrevPlayer}
               onFinishAuction={handleFinishAuction}
               onLeaveRoom={handleLeaveRoom}
+              onSelectFranchise={handleSelectFranchise}
+              onTransferHost={handleTransferHost}
               onOpenCompletedResults={(id) => handleOpenResults(id)}
               onOpenFranchiseDashboard={handleOpenFranchiseSquad}
             />
@@ -1031,6 +1233,7 @@ export default function App() {
             players={players}
             franchises={franchises}
             room={room}
+            loading={publicDataLoading && players.length === 0}
           />
         )}
 
@@ -1058,42 +1261,60 @@ export default function App() {
             onDataChanged={loadPublicData}
           />
         )}
+
+        {view === 'NOT_FOUND' && (
+          <NotFoundView
+            pathname={notFoundPath}
+            onGoHome={() => navigatePublicView('HOME')}
+            onGoFranchises={() => {
+              navigatePublicView('FRANCHISES');
+              loadPublicData();
+            }}
+            onGoPlayers={() => {
+              navigatePublicView('PLAYERS');
+              loadPublicData();
+            }}
+          />
+        )}
       </main>
 
-      {/* Clean Minimal Footer */}
-      <footer className="border-t border-[#1F2B38] mt-auto">
-        <div className="max-w-[1360px] mx-auto px-4 sm:px-6 py-6 flex flex-col md:flex-row items-center justify-between gap-4 text-xs text-[#64748B]">
-          <div className="flex flex-wrap items-center justify-center sm:justify-start gap-x-4 gap-y-2 text-center sm:text-left">
-            <span>Cricket Arena – IPL Auction 2027 · Guest Mode Web Simulator</span>
-            <div className="inline-flex items-center gap-3">
-              <button
-                type="button"
-                onClick={() => navigatePublicView('ABOUT')}
-                className="text-[#94A3B8] hover:text-white transition-colors underline underline-offset-4 cursor-pointer"
-              >
-                About
-              </button>
-              <span aria-hidden="true" className="text-[#334155]">·</span>
-              <a
-                href="/about#contact"
-                onClick={(e) => {
-                  e.preventDefault();
-                  handleNavContact();
-                }}
-                className="text-[#94A3B8] hover:text-white transition-colors underline underline-offset-4 cursor-pointer"
-              >
-                Contact
-              </a>
+        {/* Clean Minimal Footer */}
+        <footer className="border-t border-[#222E3E] bg-[#0B1017] mt-auto">
+          <div className="max-w-[1360px] mx-auto px-4 sm:px-6 py-7 space-y-4">
+            <div className="flex flex-col sm:flex-row items-center justify-between gap-4">
+              <div className="flex flex-wrap items-center justify-center sm:justify-start gap-x-5 gap-y-2">
+                <BrandLogo compact />
+                <div className="inline-flex items-center gap-3 text-xs">
+                  <button
+                    type="button"
+                    onClick={() => navigatePublicView('ABOUT')}
+                    className="min-h-[36px] inline-flex items-center text-[#A3B2C6] hover:text-[#F3F6FA] transition-colors underline underline-offset-4 cursor-pointer"
+                  >
+                    About
+                  </button>
+                  <span aria-hidden="true" className="text-[#314258]">·</span>
+                  <a
+                    href="/about#contact"
+                    onClick={(e) => {
+                      e.preventDefault();
+                      handleNavContact();
+                    }}
+                    className="min-h-[36px] inline-flex items-center text-[#A3B2C6] hover:text-[#F3F6FA] transition-colors underline underline-offset-4 cursor-pointer"
+                  >
+                    Contact
+                  </a>
+                </div>
+              </div>
+              <SocialLinks variant="footer" />
             </div>
+
+            <p className="text-xs text-[#8899AE] text-center sm:text-left leading-relaxed border-t border-[#222E3E]/70 pt-4">
+              Cricket Arena is a fan-made game and is not affiliated with, endorsed by, or
+              connected to the IPL, BCCI or any franchise.
+            </p>
           </div>
-          <div className="flex flex-col sm:flex-row items-center gap-3">
-            <SocialLinks variant="footer" />
-            <span className="text-center sm:text-right">
-              282 Official Auction List PDF players (Sets 1–39) · 183 Retained Players
-            </span>
-          </div>
-        </div>
-      </footer>
-    </div>
+        </footer>
+      </div>
+    </ToastProvider>
   );
 }

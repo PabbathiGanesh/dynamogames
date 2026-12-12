@@ -85,9 +85,9 @@ function SocialIcon({ id, className = 'w-4 h-4' }: { id: SocialPlatformId; class
 
 const ACCENT_BY_PLATFORM: Record<SocialPlatformId, string> = {
   youtube: 'text-[#F87171] group-hover:text-[#FCA5A5]',
-  x: 'text-[#E2E8F0] group-hover:text-white',
+  x: 'text-[#F3F6FA] group-hover:text-white',
   instagram: 'text-[#F472B6] group-hover:text-[#F9A8D4]',
-  whatsapp: 'text-[#22C55E] group-hover:text-[#4ADE80]',
+  whatsapp: 'text-[#4ADE80] group-hover:text-[#86EFAC]',
 };
 
 export function SocialLinks({ variant, className = '' }: SocialLinksProps) {
@@ -112,18 +112,21 @@ export function SocialLinks({ variant, className = '' }: SocialLinksProps) {
             href={item.url}
             target="_blank"
             rel="noopener noreferrer"
-            className="group flex items-start justify-between gap-3 p-5 bg-[#111922] hover:bg-[#17222E] border border-[#1F2B38] hover:border-[#2B3B4E] rounded-xl transition-colors"
+            className="group flex items-start justify-between gap-3 p-5 bg-[#121923] hover:bg-[#182230] border border-[#222E3E] hover:border-[#314258] rounded-xl transition-colors"
           >
             <div className="flex items-start gap-3.5 min-w-0">
               <div className={`mt-0.5 shrink-0 transition-colors ${ACCENT_BY_PLATFORM[item.id]}`}>
-                <SocialIcon id={item.id} className="w-6 h-6" />
+                <SocialIcon id={item.id} className="w-5 h-5" />
               </div>
               <div className="min-w-0">
-                <div className="text-base font-semibold text-white">{item.label}</div>
-                <p className="text-xs text-[#94A3B8] mt-1 leading-relaxed">{item.description}</p>
+                <div className="text-sm font-semibold text-[#F3F6FA]">{item.label}</div>
+                <p className="text-xs text-[#A3B2C6] mt-1 leading-relaxed">{item.description}</p>
               </div>
             </div>
-            <ArrowUpRight className="w-4 h-4 text-[#64748B] group-hover:text-white shrink-0 mt-1 transition-colors" />
+            <ArrowUpRight
+              className="w-4 h-4 text-[#8899AE] group-hover:text-[#F3F6FA] shrink-0 mt-0.5 transition-colors"
+              aria-hidden="true"
+            />
           </a>
         ))}
       </div>
@@ -132,20 +135,23 @@ export function SocialLinks({ variant, className = '' }: SocialLinksProps) {
 
   if (variant === 'results') {
     return (
-      <div className={`space-y-2.5 ${className}`}>
-        <div className="text-xs font-medium text-[#94A3B8]">Join our community</div>
-        <div className="flex flex-wrap items-center gap-2.5">
+      <div className={`space-y-2 ${className}`}>
+        <div className="text-xs font-medium text-[#8899AE]">Follow Cricket Arena</div>
+        <div className="flex flex-wrap items-center gap-2">
           {links.map((item) => (
             <a
               key={item.id}
               href={item.url}
               target="_blank"
               rel="noopener noreferrer"
-              className="group inline-flex items-center gap-2 px-3.5 py-2 text-xs font-medium text-[#E2E8F0] bg-[#111922] hover:bg-[#17222E] border border-[#1F2B38] hover:border-[#2B3B4E] rounded-lg transition-colors whitespace-nowrap shrink-0"
+              className="group min-h-[40px] inline-flex items-center gap-2 px-3.5 py-2 text-xs font-medium text-[#F3F6FA] bg-[#121923] hover:bg-[#182230] border border-[#222E3E] hover:border-[#314258] rounded-lg transition-colors whitespace-nowrap shrink-0"
             >
               <SocialIcon id={item.id} className={`w-4 h-4 ${ACCENT_BY_PLATFORM[item.id]}`} />
               <span>{item.label}</span>
-              <ArrowUpRight className="w-3.5 h-3.5 text-[#64748B] group-hover:text-white transition-colors" />
+              <ArrowUpRight
+                className="w-3.5 h-3.5 text-[#8899AE] group-hover:text-[#F3F6FA] transition-colors"
+                aria-hidden="true"
+              />
             </a>
           ))}
         </div>
@@ -164,7 +170,7 @@ export function SocialLinks({ variant, className = '' }: SocialLinksProps) {
           rel="noopener noreferrer"
           aria-label={item.label}
           title={item.label}
-          className="group inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs text-[#94A3B8] hover:text-white bg-[#111922] hover:bg-[#17222E] border border-[#1F2B38] rounded-lg transition-colors whitespace-nowrap shrink-0"
+          className="group min-h-[38px] inline-flex items-center gap-1.5 px-3 py-1.5 text-xs text-[#A3B2C6] hover:text-[#F3F6FA] bg-[#121923] hover:bg-[#182230] border border-[#222E3E] rounded-lg transition-colors whitespace-nowrap shrink-0"
         >
           <SocialIcon id={item.id} className={`w-3.5 h-3.5 ${ACCENT_BY_PLATFORM[item.id]}`} />
           <span>{item.shortLabel}</span>

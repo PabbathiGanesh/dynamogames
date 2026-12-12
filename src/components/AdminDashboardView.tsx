@@ -23,6 +23,7 @@ import {
   FranchisePurseImportReport,
   formatINR,
   formatINRDual,
+  getHeldSlotsForFranchise,
   Player,
   PlayerAuctionStatus,
   PlayerDataSource,
@@ -30,6 +31,7 @@ import {
 } from '../shared/types.ts';
 import { api, ApiError } from '../lib/api.ts';
 import { FranchiseCrest } from './FranchiseCrest.tsx';
+import { Button, EmptyState, Input, Select, Skeleton, Tabs } from './ui/index.ts';
 
 function formatSourceBadge(source: PlayerDataSource): string {
   switch (source) {
@@ -71,6 +73,26 @@ const FRANCHISE_CODES: FranchiseCode[] = [
   'LSG',
 ];
 
+const EMPTY_PLAYER_FORM: Partial<Player> = {
+  name: '',
+  country: 'India',
+  isOverseas: false,
+  role: 'Batter',
+  battingStyle: 'Right-hand bat',
+  bowlingStyle: 'None',
+  cappedStatus: 'Capped',
+  basePriceLakhs: 100,
+  status: 'AVAILABLE',
+  previousFranchise: null,
+  retainedFranchise: null,
+  retainedPriceLakhs: null,
+  auctionSet: 'General',
+  battingRating: 80,
+  bowlingRating: 45,
+  fieldingRating: 80,
+  notes: '',
+};
+
 export function AdminDashboardView({
   adminAuthenticated,
   onSetAdminAuthenticated,
@@ -91,30 +113,14 @@ export function AdminDashboardView({
   const [authError, setAuthError] = useState<string | null>(null);
   const [authBusy, setAuthBusy] = useState(false);
 
-  const [tab, setTab] = useState<'players' | 'franchises' | 'rules' | 'rooms' | 'validation'>('players');
+  const [tab, setTab] = useState<'players' | 'franchises' | 'rules' | 'rooms' | 'validation'>(
+    'players'
+  );
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [errMsg, setErrMsg] = useState<string | null>(null);
 
   // Player form state
-  const [editingPlayer, setEditingPlayer] = useState<Partial<Player>>({
-    name: '',
-    country: 'India',
-    isOverseas: false,
-    role: 'Batter',
-    battingStyle: 'Right-hand bat',
-    bowlingStyle: 'None',
-    cappedStatus: 'Capped',
-    basePriceLakhs: 100,
-    status: 'AVAILABLE',
-    previousFranchise: null,
-    retainedFranchise: null,
-    retainedPriceLakhs: null,
-    auctionSet: 'General',
-    battingRating: 80,
-    bowlingRating: 45,
-    fieldingRating: 80,
-    notes: '',
-  });
+  const [editingPlayer, setEditingPlayer] = useState<Partial<Player>>(EMPTY_PLAYER_FORM);
   const [csvText, setCsvText] = useState('');
   const [updateExistingOnImport, setUpdateExistingOnImport] = useState(false);
   const [importReport, setImportReport] = useState<CsvImportReport | null>(null);
@@ -126,8 +132,10 @@ export function AdminDashboardView({
     Record<string, { crore: string; officialCrore: string; notes: string }>
   >({});
   const [purseCsvText, setPurseCsvText] = useState('');
-  const [purseImportTargetMode, setPurseImportTargetMode] = useState<DataMode>('CUSTOM_SIMULATOR');
-  const [purseImportReport, setPurseImportReport] = useState<FranchisePurseImportReport | null>(null);
+  const [purseImportTargetMode, setPurseImportTargetMode] =
+    useState<DataMode>('CUSTOM_SIMULATOR');
+  const [purseImportReport, setPurseImportReport] =
+    useState<FranchisePurseImportReport | null>(null);
   const [importingPurseCsv, setImportingPurseCsv] = useState(false);
 
   // Validation report state
@@ -266,9 +274,15 @@ export function AdminDashboardView({
 
   if (sessionChecking) {
     return (
-      <div className="max-w-md mx-auto px-6 py-16">
-        <div className="bg-[#111922] border border-[#1F2B38] rounded-xl p-6 text-center text-xs text-[#94A3B8]">
-          Verifying administrator session...
+      <div className="max-w-md mx-auto px-4 sm:px-6 py-16">
+        <div
+          className="bg-[#121923] border border-[#222E3E] rounded-xl p-6 space-y-3"
+          aria-busy="true"
+          aria-label="Checking administrator session"
+        >
+          <Skeleton className="h-6 w-48" />
+          <Skeleton className="h-4 w-full" />
+          <Skeleton className="h-11 w-full" />
         </div>
       </div>
     );
@@ -283,18 +297,18 @@ export function AdminDashboardView({
 
     if (isBootstrapBlocked) {
       return (
-        <div className="max-w-md mx-auto px-6 py-16">
-          <div className="bg-[#111922] border border-[#1F2B38] rounded-xl p-6">
-            <div className="flex items-center gap-2.5 mb-4">
-              <Lock className="w-5 h-5 text-[#D4AF37]" />
-              <h1 className="font-display text-2xl font-bold text-white">
-                Administrator Setup Disabled
+        <div className="max-w-md mx-auto px-4 sm:px-6 py-16">
+          <div className="bg-[#121923] border border-[#222E3E] rounded-xl p-6">
+            <div className="flex items-center gap-2.5 mb-3">
+              <Lock className="w-5 h-5 text-[#E0B341]" aria-hidden="true" />
+              <h1 className="font-display text-2xl font-bold text-[#F3F6FA]">
+                Admin setup disabled
               </h1>
             </div>
-            <p className="text-xs text-[#94A3B8] leading-relaxed">
+            <p className="text-xs text-[#A3B2C6] leading-relaxed">
               First-run admin bootstrap is disabled on this server. Configure{' '}
-              <code className="text-[#CBD5E1]">ADMIN_PASSCODE</code> in the server environment to
-              enable administrator sign-in.
+              <code className="font-mono text-[#F3F6FA]">ADMIN_PASSCODE</code> in the server
+              environment to enable administrator sign-in.
             </p>
           </div>
         </div>
@@ -302,77 +316,52 @@ export function AdminDashboardView({
     }
 
     return (
-      <div className="max-w-md mx-auto px-6 py-16">
-        <div className="bg-[#111922] border border-[#1F2B38] rounded-xl p-6">
-          <div className="flex items-center gap-2.5 mb-4">
-            <Lock className="w-5 h-5 text-[#D4AF37]" />
-            <h1 className="font-display text-2xl font-bold text-white">
-              {isBootstrap ? 'First-Run Admin Setup' : 'Admin Dashboard Sign In'}
+      <div className="max-w-md mx-auto px-4 sm:px-6 py-16">
+        <div className="bg-[#121923] border border-[#222E3E] rounded-xl p-6">
+          <div className="flex items-center gap-2.5 mb-3">
+            <Lock className="w-5 h-5 text-[#E0B341]" aria-hidden="true" />
+            <h1 className="font-display text-2xl font-bold text-[#F3F6FA]">
+              {isBootstrap ? 'First-run admin setup' : 'Admin sign in'}
             </h1>
           </div>
 
-          <p className="text-xs text-[#94A3B8] leading-relaxed mb-5">
+          <p className="text-xs text-[#A3B2C6] leading-relaxed mb-5">
             {isBootstrap
-              ? 'No admin password has been configured yet. Create a one-time hashed admin password (stored securely on the server) to lock and manage players, purses, and auction rules.'
-              : 'Admin permissions are verified strictly on the backend using an HttpOnly session cookie. Enter your server admin passcode to manage the player database, franchise purses, and live rooms.'}
+              ? 'No admin password has been configured yet. Create a one-time hashed admin password (stored securely on the server) to manage players, purses, and auction rules.'
+              : 'Admin permissions are verified on the backend using an HttpOnly session cookie. Enter your server admin passcode to manage players, franchise purses, and live rooms.'}
           </p>
 
           <form onSubmit={handleAuthSubmit} className="space-y-4">
-            <div>
-              <label
-                htmlFor="admin-pass"
-                className="block text-xs font-medium text-[#CBD5E1] mb-1.5"
-              >
-                {isBootstrap ? 'Create Admin Password (min 8 chars)' : 'Admin Password'}
-              </label>
-              <input
-                id="admin-pass"
-                type="password"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                required
-                minLength={isBootstrap ? 8 : 1}
-                className="w-full bg-[#0A0F14] border border-[#263445] rounded-lg px-3.5 py-2.5 text-sm text-white focus:border-[#D4AF37] focus:outline-none"
-              />
-            </div>
+            <Input
+              id="admin-pass"
+              type="password"
+              label={isBootstrap ? 'Create admin password (min 8 chars)' : 'Admin password'}
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              required
+              minLength={isBootstrap ? 8 : 1}
+              error={authError}
+            />
 
             {isBootstrap && (
-              <div>
-                <label
-                  htmlFor="admin-pass-confirm"
-                  className="block text-xs font-medium text-[#CBD5E1] mb-1.5"
-                >
-                  Confirm Admin Password
-                </label>
-                <input
-                  id="admin-pass-confirm"
-                  type="password"
-                  value={confirmPassword}
-                  onChange={(e) => setConfirmPassword(e.target.value)}
-                  required
-                  minLength={8}
-                  className="w-full bg-[#0A0F14] border border-[#263445] rounded-lg px-3.5 py-2.5 text-sm text-white focus:border-[#D4AF37] focus:outline-none"
-                />
-              </div>
+              <Input
+                id="admin-pass-confirm"
+                type="password"
+                label="Confirm admin password"
+                value={confirmPassword}
+                onChange={(e) => setConfirmPassword(e.target.value)}
+                required
+                minLength={8}
+              />
             )}
 
-            {authError && (
-              <p className="text-xs text-[#F87171] bg-[#DC2626]/10 border border-[#DC2626]/30 rounded-lg px-3 py-2">
-                {authError}
-              </p>
-            )}
-
-            <button
-              type="submit"
-              disabled={authBusy}
-              className="w-full py-3 text-sm font-semibold text-[#0A0F14] bg-[#D4AF37] hover:bg-[#EAB308] disabled:opacity-50 rounded-lg transition-colors cursor-pointer"
-            >
+            <Button type="submit" variant="primary" size="md" fullWidth loading={authBusy}>
               {authBusy
-                ? 'Verifying...'
+                ? 'Verifying…'
                 : isBootstrap
-                  ? 'Claim Admin Password & Enter'
-                  : 'Sign In to Admin Dashboard'}
-            </button>
+                  ? 'Claim admin password & enter'
+                  : 'Sign in to Control Room'}
+            </Button>
           </form>
         </div>
       </div>
@@ -392,25 +381,7 @@ export function AdminDashboardView({
       await api.savePlayer(editingPlayer);
       await onDataChanged();
       notify(`Saved player: ${editingPlayer.name}`);
-      setEditingPlayer({
-        name: '',
-        country: 'India',
-        isOverseas: false,
-        role: 'Batter',
-        battingStyle: 'Right-hand bat',
-        bowlingStyle: 'None',
-        cappedStatus: 'Capped',
-        basePriceLakhs: 100,
-        status: 'AVAILABLE',
-        previousFranchise: null,
-        retainedFranchise: null,
-        retainedPriceLakhs: null,
-        auctionSet: 'General',
-        battingRating: 80,
-        bowlingRating: 45,
-        fieldingRating: 80,
-        notes: '',
-      });
+      setEditingPlayer(EMPTY_PLAYER_FORM);
     } catch (err) {
       handleAdminApiError(err, 'Failed to save player.');
     }
@@ -529,10 +500,7 @@ export function AdminDashboardView({
     setPurseImportReport(null);
     setImportingPurseCsv(true);
     try {
-      const res = await api.importFranchisePursesCsv(
-        purseCsvText,
-        purseImportTargetMode
-      );
+      const res = await api.importFranchisePursesCsv(purseCsvText, purseImportTargetMode);
       setPurseImportReport(res.report);
       await onDataChanged();
       if (res.report.updatedCount > 0) {
@@ -573,62 +541,56 @@ export function AdminDashboardView({
   });
 
   return (
-    <div className="max-w-[1280px] mx-auto px-6 py-10">
+    <div className="max-w-[1280px] mx-auto px-4 sm:px-6 py-8 sm:py-10">
       {/* Header */}
-      <div className="flex flex-wrap items-center justify-between gap-4 pb-6 border-b border-[#1F2B38]">
+      <div className="flex flex-wrap items-end justify-between gap-4 pb-6 border-b border-[#222E3E]">
         <div>
-          <div className="flex items-center gap-2 text-xs text-[#22C55E]">
-            <ShieldCheck className="w-4 h-4" />
-            <span>Server-Verified Admin Session</span>
+          <div className="flex items-center gap-1.5 text-xs font-medium text-[#4ADE80]">
+            <ShieldCheck className="w-4 h-4" aria-hidden="true" />
+            <span>Verified admin session</span>
           </div>
-          <h1 className="font-display text-3xl sm:text-4xl font-bold text-white mt-1">
-            Admin Control Dashboard
+          <h1 className="font-display text-3xl sm:text-4xl font-bold text-[#F3F6FA] tracking-tight mt-1">
+            Admin Control Room
           </h1>
         </div>
 
-        <button
-          type="button"
-          onClick={handleLogout}
-          className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium text-[#CBD5E1] bg-[#111922] hover:bg-[#17222E] border border-[#1F2B38] rounded-lg transition-colors cursor-pointer"
-        >
-          <LogOut className="w-4 h-4" />
-          <span>Sign Out Admin</span>
-        </button>
+        <Button variant="secondary" size="sm" onClick={handleLogout}>
+          <LogOut className="w-4 h-4" aria-hidden="true" />
+          <span>Sign out</span>
+        </Button>
       </div>
 
       {statusMsg && (
-        <div className="mt-4 text-xs text-[#22C55E] bg-[#16A34A]/10 border border-[#16A34A]/30 rounded-lg px-4 py-2.5">
+        <div
+          role="status"
+          className="mt-4 text-xs text-[#4ADE80] bg-[#15803D]/12 border border-[#15803D]/35 rounded-xl px-4 py-3"
+        >
           {statusMsg}
         </div>
       )}
       {errMsg && (
-        <div className="mt-4 text-xs text-[#F87171] bg-[#DC2626]/10 border border-[#DC2626]/30 rounded-lg px-4 py-2.5">
+        <div
+          role="alert"
+          className="mt-4 text-xs text-[#F87171] bg-[#B91C1C]/12 border border-[#B91C1C]/40 rounded-xl px-4 py-3"
+        >
           {errMsg}
         </div>
       )}
 
       {/* Admin Section Tabs */}
-      <div className="mt-6 flex flex-wrap items-center gap-1 p-1 bg-[#111922] border border-[#1F2B38] rounded-lg w-fit">
-        {(
-          [
-            { id: 'players', label: 'Players & Retentions' },
-            { id: 'franchises', label: 'Franchise Purses' },
-            { id: 'rules', label: 'Auction Rules' },
-            { id: 'rooms', label: 'Rooms & Records' },
-            { id: 'validation', label: 'Validation Report' },
-          ] as const
-        ).map((t) => (
-          <button
-            key={t.id}
-            type="button"
-            onClick={() => setTab(t.id)}
-            className={`px-4 py-2 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-              tab === t.id ? 'bg-[#D4AF37] text-[#0A0F14] font-semibold' : 'text-[#94A3B8] hover:text-white'
-            }`}
-          >
-            {t.label}
-          </button>
-        ))}
+      <div className="mt-6 overflow-x-auto pb-1">
+        <Tabs
+          ariaLabel="Admin control room sections"
+          value={tab}
+          onChange={setTab}
+          options={[
+            { value: 'players', label: 'Players & Retentions' },
+            { value: 'franchises', label: 'Franchise Purses' },
+            { value: 'rules', label: 'Auction Rules' },
+            { value: 'rooms', label: 'Rooms & Records' },
+            { value: 'validation', label: 'Validation Report' },
+          ]}
+        />
       </div>
 
       {/* TAB 1: PLAYERS & CSV */}
@@ -638,260 +600,206 @@ export function AdminDashboardView({
             {/* Add / Edit Player Form */}
             <form
               onSubmit={handleSavePlayer}
-              className="lg:col-span-7 bg-[#111922] border border-[#1F2B38] rounded-xl p-5 space-y-4"
+              className="lg:col-span-7 bg-[#121923] border border-[#222E3E] rounded-xl p-5 space-y-4"
             >
-              <div className="flex items-center justify-between">
-                <h2 className="font-display text-xl font-semibold text-white">
-                  {editingPlayer.id ? `Edit Player: ${editingPlayer.name}` : 'Add New Player'}
+              <div className="flex items-center justify-between gap-2 pb-3 border-b border-[#222E3E]">
+                <h2 className="font-display text-xl font-bold text-[#F3F6FA]">
+                  {editingPlayer.id ? `Edit player: ${editingPlayer.name}` : 'Add new player'}
                 </h2>
                 {editingPlayer.id && (
-                  <button
+                  <Button
                     type="button"
-                    onClick={() =>
-                      setEditingPlayer({
-                        name: '',
-                        country: 'India',
-                        isOverseas: false,
-                        role: 'Batter',
-                        battingStyle: 'Right-hand bat',
-                        bowlingStyle: 'None',
-                        cappedStatus: 'Capped',
-                        basePriceLakhs: 100,
-                        status: 'AVAILABLE',
-                        previousFranchise: null,
-                        retainedFranchise: null,
-                        retainedPriceLakhs: null,
-                        auctionSet: 'General',
-                        battingRating: 80,
-                        bowlingRating: 45,
-                        fieldingRating: 80,
-                        notes: '',
-                      })
-                    }
-                    className="text-xs text-[#94A3B8] hover:text-white cursor-pointer"
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => setEditingPlayer(EMPTY_PLAYER_FORM)}
                   >
                     Clear / New
-                  </button>
+                  </Button>
                 )}
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-                <div>
-                  <label className="block text-[#94A3B8] mb-1">Player Name</label>
-                  <input
-                    type="text"
-                    required
-                    value={editingPlayer.name || ''}
-                    onChange={(e) => setEditingPlayer({ ...editingPlayer, name: e.target.value })}
-                    className="w-full bg-[#0A0F14] border border-[#263445] rounded-lg px-3 py-2 text-white"
-                  />
-                </div>
-                <div>
-                  <label className="block text-[#94A3B8] mb-1">Country</label>
-                  <input
-                    type="text"
-                    required
-                    value={editingPlayer.country || ''}
-                    onChange={(e) =>
-                      setEditingPlayer({
-                        ...editingPlayer,
-                        country: e.target.value,
-                        isOverseas: e.target.value.trim().toLowerCase() !== 'india',
-                      })
-                    }
-                    className="w-full bg-[#0A0F14] border border-[#263445] rounded-lg px-3 py-2 text-white"
-                  />
-                </div>
-                <div>
-                  <label className="block text-[#94A3B8] mb-1">Role</label>
-                  <select
-                    value={editingPlayer.role || 'Batter'}
-                    onChange={(e) =>
-                      setEditingPlayer({ ...editingPlayer, role: e.target.value as PlayerRole })
-                    }
-                    className="w-full bg-[#0A0F14] border border-[#263445] rounded-lg px-3 py-2 text-white"
-                  >
-                    <option value="Batter">Batter</option>
-                    <option value="Bowler">Bowler</option>
-                    <option value="All-rounder">All-rounder</option>
-                    <option value="Wicketkeeper-batter">Wicketkeeper-batter</option>
-                    <option value="Not Specified">Not Specified</option>
-                  </select>
-                </div>
-                <div>
-                  <label className="block text-[#94A3B8] mb-1">Auction Status</label>
-                  <select
-                    value={editingPlayer.status || 'AVAILABLE'}
-                    onChange={(e) =>
-                      setEditingPlayer({
-                        ...editingPlayer,
-                        status: e.target.value as PlayerAuctionStatus,
-                      })
-                    }
-                    className="w-full bg-[#0A0F14] border border-[#263445] rounded-lg px-3 py-2 text-white"
-                  >
-                    <option value="AVAILABLE">Available in Auction Pool</option>
-                    <option value="RETAINED">Retained by Franchise</option>
-                    <option value="WITHDRAWN">Withdrawn (Excluded)</option>
-                  </select>
-                </div>
-                <div>
-                  <label className="block text-[#94A3B8] mb-1">Base Price (Lakhs INR)</label>
-                  <input
-                    type="number"
-                    min={editingPlayer.status === 'RETAINED' ? 0 : 20}
-                    max={3000}
-                    value={editingPlayer.basePriceLakhs ?? 100}
-                    onChange={(e) =>
-                      setEditingPlayer({
-                        ...editingPlayer,
-                        basePriceLakhs: Number(e.target.value),
-                      })
-                    }
-                    className="w-full font-mono bg-[#0A0F14] border border-[#263445] rounded-lg px-3 py-2 text-white"
-                  />
-                </div>
-                <div>
-                  <label className="block text-[#94A3B8] mb-1">C/U/A Status</label>
-                  <select
-                    value={editingPlayer.cappedStatus || 'Capped'}
-                    onChange={(e) =>
-                      setEditingPlayer({
-                        ...editingPlayer,
-                        cappedStatus: e.target.value as CappedStatus,
-                      })
-                    }
-                    className="w-full bg-[#0A0F14] border border-[#263445] rounded-lg px-3 py-2 text-white"
-                  >
-                    <option value="Capped">Capped</option>
-                    <option value="Uncapped">Uncapped</option>
-                    <option value="Associate">Associate</option>
-                    <option value="Not Specified">Not Specified</option>
-                  </select>
-                </div>
-                <div>
-                  <label className="block text-[#94A3B8] mb-1">Previous Franchise</label>
-                  <select
-                    value={editingPlayer.previousFranchise || ''}
-                    onChange={(e) =>
-                      setEditingPlayer({
-                        ...editingPlayer,
-                        previousFranchise: (e.target.value || null) as FranchiseCode | null,
-                      })
-                    }
-                    className="w-full bg-[#0A0F14] border border-[#263445] rounded-lg px-3 py-2 text-white"
-                  >
-                    <option value="">None</option>
-                    {FRANCHISE_CODES.map((c) => (
-                      <option key={c} value={c}>
-                        {c}
-                      </option>
-                    ))}
-                  </select>
-                </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                <Input
+                  label="Player name"
+                  type="text"
+                  required
+                  value={editingPlayer.name || ''}
+                  onChange={(e) => setEditingPlayer({ ...editingPlayer, name: e.target.value })}
+                />
+                <Input
+                  label="Country"
+                  type="text"
+                  required
+                  value={editingPlayer.country || ''}
+                  onChange={(e) =>
+                    setEditingPlayer({
+                      ...editingPlayer,
+                      country: e.target.value,
+                      isOverseas: e.target.value.trim().toLowerCase() !== 'india',
+                    })
+                  }
+                />
+                <Select
+                  label="Role"
+                  value={editingPlayer.role || 'Batter'}
+                  onChange={(e) =>
+                    setEditingPlayer({ ...editingPlayer, role: e.target.value as PlayerRole })
+                  }
+                >
+                  <option value="Batter">Batter</option>
+                  <option value="Bowler">Bowler</option>
+                  <option value="All-rounder">All-rounder</option>
+                  <option value="Wicketkeeper-batter">Wicketkeeper-batter</option>
+                  <option value="Not Specified">Not Specified</option>
+                </Select>
+                <Select
+                  label="Auction status"
+                  value={editingPlayer.status || 'AVAILABLE'}
+                  onChange={(e) =>
+                    setEditingPlayer({
+                      ...editingPlayer,
+                      status: e.target.value as PlayerAuctionStatus,
+                    })
+                  }
+                >
+                  <option value="AVAILABLE">Available in Auction Pool</option>
+                  <option value="RETAINED">Retained by Franchise</option>
+                  <option value="WITHDRAWN">Withdrawn (Excluded)</option>
+                </Select>
+                <Input
+                  label="Base price (Lakhs INR)"
+                  type="number"
+                  monospace
+                  min={editingPlayer.status === 'RETAINED' ? 0 : 20}
+                  max={3000}
+                  value={editingPlayer.basePriceLakhs ?? 100}
+                  onChange={(e) =>
+                    setEditingPlayer({
+                      ...editingPlayer,
+                      basePriceLakhs: Number(e.target.value),
+                    })
+                  }
+                />
+                <Select
+                  label="C/U/A status"
+                  value={editingPlayer.cappedStatus || 'Capped'}
+                  onChange={(e) =>
+                    setEditingPlayer({
+                      ...editingPlayer,
+                      cappedStatus: e.target.value as CappedStatus,
+                    })
+                  }
+                >
+                  <option value="Capped">Capped</option>
+                  <option value="Uncapped">Uncapped</option>
+                  <option value="Associate">Associate</option>
+                  <option value="Not Specified">Not Specified</option>
+                </Select>
+                <Select
+                  label="Previous franchise"
+                  value={editingPlayer.previousFranchise || ''}
+                  onChange={(e) =>
+                    setEditingPlayer({
+                      ...editingPlayer,
+                      previousFranchise: (e.target.value || null) as FranchiseCode | null,
+                    })
+                  }
+                >
+                  <option value="">None</option>
+                  {FRANCHISE_CODES.map((c) => (
+                    <option key={c} value={c}>
+                      {c}
+                    </option>
+                  ))}
+                </Select>
                 {editingPlayer.status === 'RETAINED' && (
                   <>
-                    <div>
-                      <label className="block text-[#94A3B8] mb-1">Retained Franchise</label>
-                      <select
-                        value={editingPlayer.retainedFranchise || ''}
-                        onChange={(e) =>
-                          setEditingPlayer({
-                            ...editingPlayer,
-                            retainedFranchise: (e.target.value || null) as FranchiseCode | null,
-                          })
-                        }
-                        className="w-full bg-[#0A0F14] border border-[#263445] rounded-lg px-3 py-2 text-white"
-                      >
-                        <option value="">Select Franchise</option>
-                        {FRANCHISE_CODES.map((c) => (
-                          <option key={c} value={c}>
-                            {c}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-                    <div>
-                      <label className="block text-[#94A3B8] mb-1">Retained Price (Lakhs)</label>
-                      <input
-                        type="number"
-                        min={20}
-                        max={3000}
-                        value={editingPlayer.retainedPriceLakhs ?? editingPlayer.basePriceLakhs ?? 200}
-                        onChange={(e) =>
-                          setEditingPlayer({
-                            ...editingPlayer,
-                            retainedPriceLakhs: Number(e.target.value),
-                          })
-                        }
-                        className="w-full font-mono bg-[#0A0F14] border border-[#263445] rounded-lg px-3 py-2 text-white"
-                      />
-                    </div>
+                    <Select
+                      label="Retained franchise"
+                      value={editingPlayer.retainedFranchise || ''}
+                      onChange={(e) =>
+                        setEditingPlayer({
+                          ...editingPlayer,
+                          retainedFranchise: (e.target.value || null) as FranchiseCode | null,
+                        })
+                      }
+                    >
+                      <option value="">Select franchise</option>
+                      {FRANCHISE_CODES.map((c) => (
+                        <option key={c} value={c}>
+                          {c}
+                        </option>
+                      ))}
+                    </Select>
+                    <Input
+                      label="Retained price (Lakhs)"
+                      type="number"
+                      monospace
+                      min={20}
+                      max={3000}
+                      value={
+                        editingPlayer.retainedPriceLakhs ?? editingPlayer.basePriceLakhs ?? 200
+                      }
+                      onChange={(e) =>
+                        setEditingPlayer({
+                          ...editingPlayer,
+                          retainedPriceLakhs: Number(e.target.value),
+                        })
+                      }
+                    />
                   </>
                 )}
-                <div>
-                  <label className="block text-[#94A3B8] mb-1">Batting Style</label>
-                  <input
-                    type="text"
-                    value={editingPlayer.battingStyle || ''}
-                    onChange={(e) =>
-                      setEditingPlayer({ ...editingPlayer, battingStyle: e.target.value })
-                    }
-                    className="w-full bg-[#0A0F14] border border-[#263445] rounded-lg px-3 py-2 text-white"
-                  />
-                </div>
-                <div>
-                  <label className="block text-[#94A3B8] mb-1">Bowling Style</label>
-                  <input
-                    type="text"
-                    value={editingPlayer.bowlingStyle || ''}
-                    onChange={(e) =>
-                      setEditingPlayer({ ...editingPlayer, bowlingStyle: e.target.value })
-                    }
-                    className="w-full bg-[#0A0F14] border border-[#263445] rounded-lg px-3 py-2 text-white"
-                  />
-                </div>
+                <Input
+                  label="Batting style"
+                  type="text"
+                  value={editingPlayer.battingStyle || ''}
+                  onChange={(e) =>
+                    setEditingPlayer({ ...editingPlayer, battingStyle: e.target.value })
+                  }
+                />
+                <Input
+                  label="Bowling style"
+                  type="text"
+                  value={editingPlayer.bowlingStyle || ''}
+                  onChange={(e) =>
+                    setEditingPlayer({ ...editingPlayer, bowlingStyle: e.target.value })
+                  }
+                />
                 <div className="sm:col-span-2">
-                  <label className="block text-[#94A3B8] mb-1">Notes (optional)</label>
-                  <input
+                  <Input
+                    label="Notes (optional)"
                     type="text"
                     value={editingPlayer.notes || ''}
-                    onChange={(e) =>
-                      setEditingPlayer({ ...editingPlayer, notes: e.target.value })
-                    }
+                    onChange={(e) => setEditingPlayer({ ...editingPlayer, notes: e.target.value })}
                     placeholder="e.g. Simulator sample note or withdrawal reason"
-                    className="w-full bg-[#0A0F14] border border-[#263445] rounded-lg px-3 py-2 text-white"
                   />
                 </div>
               </div>
 
-              <button
-                type="submit"
-                className="inline-flex items-center gap-2 px-4 py-2.5 text-xs font-semibold text-white bg-[#16A34A] hover:bg-[#15803D] rounded-lg transition-colors cursor-pointer"
-              >
-                <Plus className="w-4 h-4" />
-                <span>{editingPlayer.id ? 'Save Changes' : 'Add Player to Database'}</span>
-              </button>
+              <Button type="submit" variant="primary" size="md">
+                <Plus className="w-4 h-4" aria-hidden="true" />
+                <span>{editingPlayer.id ? 'Save changes' : 'Add player to database'}</span>
+              </Button>
             </form>
 
             {/* CSV Import / Export */}
-            <div className="lg:col-span-5 bg-[#111922] border border-[#1F2B38] rounded-xl p-5 flex flex-col justify-between space-y-4">
+            <div className="lg:col-span-5 bg-[#121923] border border-[#222E3E] rounded-xl p-5 flex flex-col justify-between space-y-4">
               <div>
-                <h2 className="font-display text-xl font-semibold text-white">
-                  CSV Import & Export
+                <h2 className="font-display text-xl font-bold text-[#F3F6FA]">
+                  CSV import &amp; export
                 </h2>
-                <p className="text-xs text-[#94A3B8] mt-1 leading-relaxed">
+                <p className="text-xs text-[#A3B2C6] mt-1 leading-relaxed">
                   Upload or paste a CSV with columns like{' '}
-                  <span className="font-mono text-[#CBD5E1]">
+                  <span className="font-mono text-[#F3F6FA]">
                     name, country, role, base_price_lakhs, status, previous_franchise
                   </span>
                   . Export the current database first to use as a template.
                 </p>
 
                 <div className="mt-4 flex flex-wrap items-center gap-2">
-                  <label className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-white bg-[#17222E] hover:bg-[#1F2E3D] border border-[#2B3B4E] rounded-lg cursor-pointer">
-                    <Upload className="w-3.5 h-3.5 text-[#D4AF37]" />
-                    <span>Load .CSV File</span>
+                  <label className="min-h-[40px] inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-[#F3F6FA] bg-[#182230] hover:bg-[#223044] border border-[#314258] rounded-[10px] cursor-pointer transition-colors">
+                    <Upload className="w-3.5 h-3.5 text-[#E0B341]" aria-hidden="true" />
+                    <span>Load .CSV file</span>
                     <input
                       type="file"
                       accept=".csv,text/csv"
@@ -902,10 +810,10 @@ export function AdminDashboardView({
                   <a
                     href="/api/players/export.csv"
                     download="ipl-2027-players.csv"
-                    className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-[#CBD5E1] bg-[#0A0F14] hover:bg-[#17222E] border border-[#1F2B38] rounded-lg"
+                    className="min-h-[40px] inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-[#A3B2C6] hover:text-[#F3F6FA] bg-[#0B1017] hover:bg-[#182230] border border-[#222E3E] rounded-[10px] transition-colors"
                   >
-                    <Download className="w-3.5 h-3.5" />
-                    <span>Export Template CSV</span>
+                    <Download className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>Export template CSV</span>
                   </a>
                 </div>
 
@@ -914,44 +822,50 @@ export function AdminDashboardView({
                   value={csvText}
                   onChange={(e) => setCsvText(e.target.value)}
                   placeholder="name,country,role,base_price_lakhs,status,previous_franchise,batting_style,bowling_style,capped_status&#10;Riyan Parag,India,All-rounder,150,AVAILABLE,RR,Right-hand bat,Right-arm legbreak,Capped"
-                  className="mt-3 w-full font-mono text-xs bg-[#0A0F14] border border-[#263445] rounded-lg p-3 text-white placeholder-[#64748B]"
+                  className="mt-3 w-full font-mono text-xs bg-[#0B1017] border border-[#222E3E] focus:border-[#E0B341] focus:outline-none rounded-[10px] p-3 text-[#F3F6FA] placeholder-[#8899AE]"
                 />
 
-                <label className="mt-3 flex items-center gap-2 text-xs text-[#CBD5E1] cursor-pointer select-none">
+                <label className="mt-3 flex items-center gap-2 text-xs text-[#A3B2C6] cursor-pointer select-none">
                   <input
                     type="checkbox"
                     checked={updateExistingOnImport}
                     onChange={(e) => setUpdateExistingOnImport(e.target.checked)}
-                    className="accent-[#D4AF37]"
+                    className="accent-[#15803D]"
                   />
                   <span>Update matching existing players instead of skipping duplicates</span>
                 </label>
 
                 {importReport && (
-                  <div className="mt-3 bg-[#0A0F14] border border-[#263445] rounded-lg p-3 text-xs space-y-2">
-                    <div className="font-semibold text-white">
-                      Import Summary ({importReport.totalRowsProcessed} row
+                  <div className="mt-3 bg-[#0E141D] border border-[#222E3E] rounded-lg p-3 text-xs space-y-2">
+                    <div className="font-semibold text-[#F3F6FA]">
+                      Import summary ({importReport.totalRowsProcessed} row
                       {importReport.totalRowsProcessed === 1 ? '' : 's'} checked)
                     </div>
                     <div className="flex flex-wrap items-center gap-2 font-mono tabular-nums">
-                      <span className="text-[#22C55E]">{importReport.importedCount} added</span>
-                      <span aria-hidden="true" className="text-[#64748B]">·</span>
-                      <span className="text-[#D4AF37]">{importReport.updatedCount} updated</span>
-                      <span aria-hidden="true" className="text-[#64748B]">·</span>
-                      <span className="text-[#F59E0B]">
+                      <span className="text-[#4ADE80]">{importReport.importedCount} added</span>
+                      <span aria-hidden="true" className="text-[#8899AE]">
+                        ·
+                      </span>
+                      <span className="text-[#E0B341]">{importReport.updatedCount} updated</span>
+                      <span aria-hidden="true" className="text-[#8899AE]">
+                        ·
+                      </span>
+                      <span className="text-[#A3B2C6]">
                         {importReport.skippedDuplicates.length} duplicate(s) skipped
                       </span>
-                      <span aria-hidden="true" className="text-[#64748B]">·</span>
+                      <span aria-hidden="true" className="text-[#8899AE]">
+                        ·
+                      </span>
                       <span className="text-[#F87171]">
                         {importReport.errors.length} error(s)
                       </span>
                     </div>
 
                     {importReport.skippedDuplicates.length > 0 && (
-                      <div className="pt-2 border-t border-[#1F2B38] space-y-1 max-h-24 overflow-y-auto">
-                        <div className="text-[#F59E0B] font-medium">Skipped Duplicates:</div>
+                      <div className="pt-2 border-t border-[#222E3E] space-y-1 max-h-24 overflow-y-auto">
+                        <div className="text-[#E0B341] font-medium">Skipped duplicates:</div>
                         {importReport.skippedDuplicates.map((d, idx) => (
-                          <div key={idx} className="text-[#94A3B8]">
+                          <div key={idx} className="text-[#A3B2C6]">
                             Row {d.row} ({d.name}): {d.reason}
                           </div>
                         ))}
@@ -959,8 +873,8 @@ export function AdminDashboardView({
                     )}
 
                     {importReport.errors.length > 0 && (
-                      <div className="pt-2 border-t border-[#1F2B38] space-y-1 max-h-24 overflow-y-auto">
-                        <div className="text-[#F87171] font-medium">Validation Errors:</div>
+                      <div className="pt-2 border-t border-[#222E3E] space-y-1 max-h-24 overflow-y-auto">
+                        <div className="text-[#F87171] font-medium">Validation errors:</div>
                         {importReport.errors.map((er, idx) => (
                           <div key={idx} className="text-[#F87171]">
                             Row {er.row}: {er.message}
@@ -972,66 +886,72 @@ export function AdminDashboardView({
                 )}
               </div>
 
-              <button
+              <Button
                 type="button"
+                variant="accent"
+                size="md"
+                fullWidth
+                loading={importingCsv}
                 disabled={importingCsv || !csvText.trim()}
                 onClick={handleImportCsv}
-                className="w-full py-2.5 text-xs font-semibold text-[#0A0F14] bg-[#D4AF37] hover:bg-[#EAB308] disabled:opacity-50 rounded-lg transition-colors cursor-pointer"
               >
-                {importingCsv ? 'Importing CSV...' : 'Import Players from CSV'}
-              </button>
+                {importingCsv ? 'Importing CSV…' : 'Import players from CSV'}
+              </Button>
             </div>
           </div>
 
           {/* Existing Players Table with Quick Actions */}
-          <div className="bg-[#111922] border border-[#1F2B38] rounded-xl p-5">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-2">
+          <div className="bg-[#121923] border border-[#222E3E] rounded-xl p-5">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
               <div>
-                <h2 className="font-display text-xl font-semibold text-white">
-                  Manage Player Records ({filteredPlayers.length})
+                <h2 className="font-display text-xl font-bold text-[#F3F6FA]">
+                  Manage player records ({filteredPlayers.length})
                 </h2>
-                <p className="text-xs text-[#94A3B8] mt-0.5">
-                  Official TATA IPL 2027 PDF auction pool (282 lots, Sets 1–39) + uploaded retention CSV (183 retained, Marco Jansen marked WITHDRAWN).
+                <p className="text-xs text-[#8899AE] mt-0.5">
+                  Official TATA IPL 2027 PDF auction pool (282 lots, Sets 1–39) + uploaded
+                  retention CSV (183 retained, Marco Jansen marked WITHDRAWN).
                 </p>
               </div>
-              <input
-                type="text"
-                value={playerSearch}
-                onChange={(e) => setPlayerSearch(e.target.value)}
-                placeholder="Filter players by name, status, or franchise..."
-                className="sm:w-72 bg-[#0A0F14] border border-[#263445] rounded-lg px-3 py-2 text-xs text-white"
-              />
+              <div className="sm:w-72">
+                <Input
+                  type="text"
+                  aria-label="Filter player records"
+                  value={playerSearch}
+                  onChange={(e) => setPlayerSearch(e.target.value)}
+                  placeholder="Filter by name, status, team…"
+                />
+              </div>
             </div>
 
             <div className="overflow-x-auto max-h-[460px] overflow-y-auto">
               <table className="w-full text-left border-collapse text-xs">
                 <thead>
-                  <tr className="border-b border-[#1F2B38] text-[#94A3B8]">
-                    <th className="py-2.5 pr-3">Player</th>
-                    <th className="py-2.5 px-3">Role / Origin</th>
-                    <th className="py-2.5 px-3">Status</th>
-                    <th className="py-2.5 px-3 text-right">Base / Ret</th>
-                    <th className="py-2.5 pl-3 text-right">Actions</th>
+                  <tr className="border-b border-[#222E3E] text-[#8899AE]">
+                    <th className="py-2.5 pr-3 font-medium">Player</th>
+                    <th className="py-2.5 px-3 font-medium">Role / Origin</th>
+                    <th className="py-2.5 px-3 font-medium">Status</th>
+                    <th className="py-2.5 px-3 font-medium text-right">Base / Ret</th>
+                    <th className="py-2.5 pl-3 font-medium text-right">Actions</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-[#1F2B38]">
+                <tbody className="divide-y divide-[#222E3E]">
                   {filteredPlayers.map((p) => (
-                    <tr key={p.id} className="hover:bg-[#17222E]">
+                    <tr key={p.id} className="hover:bg-[#182230]">
                       <td className="py-2.5 pr-3">
-                        <div className="font-semibold text-white">
+                        <div className="font-semibold text-[#F3F6FA]">
                           {p.serialNumber ? (
-                            <span className="font-mono text-[#D4AF37] mr-1.5 tabular-nums">
+                            <span className="font-mono text-[#E0B341] mr-1.5 tabular-nums">
                               #{p.serialNumber}
                             </span>
                           ) : null}
                           {p.name}
                         </div>
-                        <div className="text-[11px] text-[#64748B]">
+                        <div className="text-[11px] text-[#8899AE]">
                           {p.setCode ? `Set ${p.setNumber} · ${p.setCode} · ` : ''}
                           {formatSourceBadge(p.dataSource)}
                         </div>
                       </td>
-                      <td className="py-2.5 px-3 text-[#94A3B8]">
+                      <td className="py-2.5 px-3 text-[#A3B2C6]">
                         {p.officialSpecialism || p.role} · {p.country} · {p.cappedStatus}
                       </td>
                       <td className="py-2.5 px-3">
@@ -1040,26 +960,26 @@ export function AdminDashboardView({
                             p.status === 'WITHDRAWN'
                               ? 'text-[#F87171] font-semibold'
                               : p.status === 'RETAINED'
-                                ? 'text-[#D4AF37]'
-                                : 'text-[#22C55E]'
+                                ? 'text-[#38BDF8]'
+                                : 'text-[#4ADE80]'
                           }
                         >
                           {p.status}
                           {p.retainedFranchise ? ` (${p.retainedFranchise})` : ''}
                         </span>
                       </td>
-                      <td className="py-2.5 px-3 text-right font-mono text-white tabular-nums whitespace-nowrap">
+                      <td className="py-2.5 px-3 text-right font-mono text-[#F3F6FA] tabular-nums whitespace-nowrap">
                         {p.status === 'RETAINED'
                           ? p.retainedPriceLakhs && p.retainedPriceLakhs > 0
                             ? formatINRDual(p.retainedPriceLakhs)
-                            : 'Not Disclosed'
+                            : 'Undisclosed'
                           : formatINRDual(p.basePriceLakhs)}
                       </td>
-                      <td className="py-2.5 pl-3 text-right whitespace-nowrap space-x-2">
+                      <td className="py-2.5 pl-3 text-right whitespace-nowrap space-x-3">
                         <button
                           type="button"
                           onClick={() => setEditingPlayer(p)}
-                          className="text-[#D4AF37] hover:underline cursor-pointer"
+                          className="text-[#E0B341] hover:underline cursor-pointer"
                         >
                           Edit
                         </button>
@@ -1069,24 +989,24 @@ export function AdminDashboardView({
                             onClick={() => handleQuickStatus(p, 'WITHDRAWN')}
                             className="text-[#F87171] hover:underline cursor-pointer"
                           >
-                            Mark Withdrawn
+                            Mark withdrawn
                           </button>
                         ) : (
                           <button
                             type="button"
                             onClick={() => handleQuickStatus(p, 'AVAILABLE')}
-                            className="text-[#22C55E] hover:underline cursor-pointer"
+                            className="text-[#4ADE80] hover:underline cursor-pointer"
                           >
-                            Restore to Pool
+                            Restore to pool
                           </button>
                         )}
                         <button
                           type="button"
                           onClick={() => handleDeletePlayer(p)}
                           aria-label={`Delete ${p.name}`}
-                          className="text-[#94A3B8] hover:text-[#F87171] inline-flex align-middle cursor-pointer"
+                          className="text-[#8899AE] hover:text-[#F87171] inline-flex align-middle cursor-pointer"
                         >
-                          <Trash2 className="w-3.5 h-3.5" />
+                          <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
                         </button>
                       </td>
                     </tr>
@@ -1102,33 +1022,31 @@ export function AdminDashboardView({
       {tab === 'franchises' && (
         <div className="mt-6 space-y-6">
           {/* Franchise Purse CSV Importer */}
-          <div className="bg-[#111922] border border-[#1F2B38] rounded-xl p-5 space-y-3">
+          <div className="bg-[#121923] border border-[#222E3E] rounded-xl p-5 space-y-3.5">
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div>
-                <h2 className="font-display text-xl font-semibold text-white">
-                  Import Franchise Purses via CSV
+                <h2 className="font-display text-xl font-bold text-[#F3F6FA]">
+                  Import franchise purses via CSV
                 </h2>
-                <p className="text-xs text-[#94A3B8] mt-1 max-w-2xl leading-relaxed">
+                <p className="text-xs text-[#A3B2C6] mt-1 max-w-2xl leading-relaxed">
                   Official IPL 2027 purses and Custom Simulator purses are stored independently so
-                  custom simulator experiments never overwrite official figures. Upload or paste a
-                  CSV with columns{' '}
-                  <span className="font-mono text-[#CBD5E1]">franchise,purse_cr,notes</span> or{' '}
-                  <span className="font-mono text-[#CBD5E1]">franchise,purse_lakhs,notes</span>.
+                  custom experiments never overwrite official figures. Upload or paste a CSV with{' '}
+                  <span className="font-mono text-[#F3F6FA]">franchise,purse_cr,notes</span> or{' '}
+                  <span className="font-mono text-[#F3F6FA]">franchise,purse_lakhs,notes</span>.
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-2 shrink-0">
-                <select
+                <Select
                   aria-label="Target purse mode"
                   value={purseImportTargetMode}
                   onChange={(e) => setPurseImportTargetMode(e.target.value as DataMode)}
-                  className="bg-[#0A0F14] border border-[#263445] rounded-lg px-3 py-2 text-xs text-white"
                 >
                   <option value="CUSTOM_SIMULATOR">Target: Custom Simulator Mode</option>
                   <option value="OFFICIAL">Target: Official IPL 2027 Mode</option>
-                </select>
-                <label className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-white bg-[#17222E] hover:bg-[#1F2E3D] border border-[#2B3B4E] rounded-lg cursor-pointer">
-                  <Upload className="w-3.5 h-3.5 text-[#D4AF37]" />
-                  <span>Load Purse .CSV</span>
+                </Select>
+                <label className="min-h-[44px] inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-[#F3F6FA] bg-[#182230] hover:bg-[#223044] border border-[#314258] rounded-[10px] cursor-pointer transition-colors">
+                  <Upload className="w-3.5 h-3.5 text-[#E0B341]" aria-hidden="true" />
+                  <span>Load purse .CSV</span>
                   <input
                     type="file"
                     accept=".csv,text/csv"
@@ -1144,23 +1062,27 @@ export function AdminDashboardView({
               value={purseCsvText}
               onChange={(e) => setPurseCsvText(e.target.value)}
               placeholder="franchise,purse_cr,notes&#10;PBKS,18.60,Updated official IPL 2027 purse&#10;CSK,55.00,Updated official IPL 2027 purse"
-              className="w-full font-mono text-xs bg-[#0A0F14] border border-[#263445] rounded-lg p-3 text-white placeholder-[#64748B]"
+              className="w-full font-mono text-xs bg-[#0B1017] border border-[#222E3E] focus:border-[#E0B341] focus:outline-none rounded-[10px] p-3 text-[#F3F6FA] placeholder-[#8899AE]"
             />
 
             <div className="flex flex-wrap items-center justify-between gap-3">
-              <button
+              <Button
                 type="button"
+                variant="accent"
+                size="sm"
+                loading={importingPurseCsv}
                 disabled={importingPurseCsv || !purseCsvText.trim()}
                 onClick={handleImportPurseCsv}
-                className="px-4 py-2 text-xs font-semibold text-[#0A0F14] bg-[#D4AF37] hover:bg-[#EAB308] disabled:opacity-50 rounded-lg transition-colors cursor-pointer"
               >
-                {importingPurseCsv ? 'Importing Purses...' : 'Apply Purse CSV'}
-              </button>
+                {importingPurseCsv ? 'Importing purses…' : 'Apply purse CSV'}
+              </Button>
 
               {purseImportReport && (
-                <div className="text-xs font-mono tabular-nums text-[#CBD5E1]">
-                  <span className="text-[#22C55E]">{purseImportReport.updatedCount} updated</span>
-                  <span aria-hidden="true" className="mx-2 text-[#64748B]">·</span>
+                <div className="text-xs font-mono tabular-nums text-[#A3B2C6]">
+                  <span className="text-[#4ADE80]">{purseImportReport.updatedCount} updated</span>
+                  <span aria-hidden="true" className="mx-2 text-[#8899AE]">
+                    ·
+                  </span>
                   <span className="text-[#F87171]">
                     {purseImportReport.errors.length} error(s)
                   </span>
@@ -1169,7 +1091,7 @@ export function AdminDashboardView({
             </div>
 
             {purseImportReport && purseImportReport.errors.length > 0 && (
-              <div className="bg-[#0A0F14] border border-[#DC2626]/30 rounded-lg p-3 text-xs text-[#F87171] space-y-1">
+              <div className="bg-[#0B1017] border border-[#B91C1C]/40 rounded-lg p-3 text-xs text-[#F87171] space-y-1">
                 {purseImportReport.errors.map((e, i) => (
                   <div key={i}>
                     Row {e.row}: {e.message}
@@ -1195,31 +1117,33 @@ export function AdminDashboardView({
             }
             const totalOpenSlots = franchises.reduce((sum, f) => {
               const ret = retainedByTeam.get(f.code)?.total ?? 0;
-              return sum + Math.max(0, rules.maxSquadSize - ret);
+              const held = getHeldSlotsForFranchise(f.code).length;
+              return sum + Math.max(0, rules.maxSquadSize - (ret + held));
             }, 0);
             const totalOpenOverseas = franchises.reduce((sum, f) => {
               const retOs = retainedByTeam.get(f.code)?.overseas ?? 0;
-              return sum + Math.max(0, rules.maxOverseas - retOs);
+              const heldOs = getHeldSlotsForFranchise(f.code).filter((s) => s.isOverseas).length;
+              return sum + Math.max(0, rules.maxOverseas - (retOs + heldOs));
             }, 0);
 
             return (
               <>
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                  <div className="bg-[#111922] border border-[#1F2B38] rounded-xl p-4">
-                    <div className="text-xs text-[#94A3B8]">Total Official Purse (10 Teams)</div>
-                    <div className="font-mono text-xl font-bold text-[#22C55E] tabular-nums mt-1">
+                  <div className="bg-[#121923] border border-[#222E3E] rounded-xl p-4">
+                    <div className="text-xs text-[#8899AE]">Total official purse (10 teams)</div>
+                    <div className="font-mono text-xl font-bold text-[#F3F6FA] tabular-nums mt-1">
                       ₹{(totalOfficialLakhs / 100).toFixed(2)} Cr
                     </div>
                   </div>
-                  <div className="bg-[#111922] border border-[#1F2B38] rounded-xl p-4">
-                    <div className="text-xs text-[#94A3B8]">Total Available Squad Slots</div>
-                    <div className="font-mono text-xl font-bold text-[#38BDF8] tabular-nums mt-1">
+                  <div className="bg-[#121923] border border-[#222E3E] rounded-xl p-4">
+                    <div className="text-xs text-[#8899AE]">Total open squad slots</div>
+                    <div className="font-mono text-xl font-bold text-[#F3F6FA] tabular-nums mt-1">
                       {totalOpenSlots}
                     </div>
                   </div>
-                  <div className="bg-[#111922] border border-[#1F2B38] rounded-xl p-4">
-                    <div className="text-xs text-[#94A3B8]">Total Available Overseas Slots</div>
-                    <div className="font-mono text-xl font-bold text-[#D4AF37] tabular-nums mt-1">
+                  <div className="bg-[#121923] border border-[#222E3E] rounded-xl p-4">
+                    <div className="text-xs text-[#8899AE]">Total open overseas slots</div>
+                    <div className="font-mono text-xl font-bold text-[#E0B341] tabular-nums mt-1">
                       {totalOpenOverseas}
                     </div>
                   </div>
@@ -1229,99 +1153,103 @@ export function AdminDashboardView({
                   {franchises.map((f) => {
                     const edit = purseEdits[f.code] || {
                       crore: (f.initialPurseLakhs / 100).toFixed(2),
-                      officialCrore: ((f.officialPurseLakhs ?? f.initialPurseLakhs) / 100).toFixed(2),
+                      officialCrore: ((f.officialPurseLakhs ?? f.initialPurseLakhs) / 100).toFixed(
+                        2
+                      ),
                       notes: f.notes || '',
                     };
                     const teamRet = retainedByTeam.get(f.code) || { total: 0, overseas: 0 };
-                    const teamOpenSlots = Math.max(0, rules.maxSquadSize - teamRet.total);
-                    const teamOpenOs = Math.max(0, rules.maxOverseas - teamRet.overseas);
+                    const teamHeld = getHeldSlotsForFranchise(f.code);
+                    const heldTotal = teamHeld.length;
+                    const heldOs = teamHeld.filter((s) => s.isOverseas).length;
+                    const effectiveTotal = teamRet.total + heldTotal;
+                    const effectiveOs = teamRet.overseas + heldOs;
+                    const teamOpenSlots = Math.max(0, rules.maxSquadSize - effectiveTotal);
+                    const teamOpenOs = Math.max(0, rules.maxOverseas - effectiveOs);
                     return (
                       <div
                         key={f.code}
-                        className="bg-[#111922] border border-[#1F2B38] rounded-xl p-4 space-y-3"
+                        className="bg-[#121923] border border-[#222E3E] rounded-xl p-4 space-y-3"
                       >
                         <div className="flex items-center justify-between gap-3">
-                          <div className="flex items-center gap-3">
+                          <div className="flex items-center gap-3 min-w-0">
                             <FranchiseCrest
                               code={f.code}
                               primaryColor={f.primaryColor}
                               secondaryColor={f.secondaryColor}
                               size="sm"
                             />
-                            <div>
-                              <div className="font-semibold text-sm text-white">{f.name}</div>
-                              <div className="text-xs text-[#94A3B8] font-mono tabular-nums">
-                                {f.code} · {teamOpenSlots} slots open ({teamRet.total}/{rules.maxSquadSize}) · {teamOpenOs} OS open ({teamRet.overseas}/{rules.maxOverseas})
+                            <div className="min-w-0">
+                              <div className="font-semibold text-sm text-[#F3F6FA] truncate">
+                                {f.name}
+                              </div>
+                              <div className="text-xs text-[#8899AE] font-mono tabular-nums">
+                                {f.code} · {teamOpenSlots} slots open ({effectiveTotal}/
+                                {rules.maxSquadSize}) · {teamOpenOs} OS open ({effectiveOs}/
+                                {rules.maxOverseas})
+                                {heldTotal > 0 ? ' · +1 held (Jansen)' : ''}
                               </div>
                             </div>
                           </div>
-                          <button
+                          <Button
                             type="button"
+                            variant="primary"
+                            size="sm"
                             onClick={() => handleSaveFranchise(f.code)}
-                            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-[#16A34A] hover:bg-[#15803D] rounded-lg cursor-pointer"
                           >
-                            <Save className="w-3.5 h-3.5" />
+                            <Save className="w-3.5 h-3.5" aria-hidden="true" />
                             <span>Save</span>
-                          </button>
+                          </Button>
                         </div>
 
-                  <div className="grid grid-cols-2 gap-3 text-xs">
-                    <div>
-                      <label className="block text-[#D4AF37] mb-1">
-                        Official IPL 2027 Purse (₹ Cr)
-                      </label>
-                      <input
-                        type="number"
-                        step="0.05"
-                        min="1"
-                        max="200"
-                        value={edit.officialCrore}
-                        onChange={(e) =>
-                          setPurseEdits({
-                            ...purseEdits,
-                            [f.code]: { ...edit, officialCrore: e.target.value },
-                          })
-                        }
-                        className="w-full font-mono bg-[#0A0F14] border border-[#263445] rounded-lg px-3 py-2 text-white"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-[#94A3B8] mb-1">
-                        Custom Simulator Purse (₹ Cr)
-                      </label>
-                      <input
-                        type="number"
-                        step="0.05"
-                        min="1"
-                        max="200"
-                        value={edit.crore}
-                        onChange={(e) =>
-                          setPurseEdits({
-                            ...purseEdits,
-                            [f.code]: { ...edit, crore: e.target.value },
-                          })
-                        }
-                        className="w-full font-mono bg-[#0A0F14] border border-[#263445] rounded-lg px-3 py-2 text-white"
-                      />
-                    </div>
-                    <div className="col-span-2">
-                      <label className="block text-[#94A3B8] mb-1">Purse Notes</label>
-                      <input
-                        type="text"
-                        value={edit.notes}
-                        onChange={(e) =>
-                          setPurseEdits({
-                            ...purseEdits,
-                            [f.code]: { ...edit, notes: e.target.value },
-                          })
-                        }
-                        className="w-full bg-[#0A0F14] border border-[#263445] rounded-lg px-3 py-2 text-white"
-                      />
-                    </div>
-                  </div>
-                </div>
-              );
-            })}
+                        <div className="grid grid-cols-2 gap-3">
+                          <Input
+                            label="Official IPL 2027 purse (₹ Cr)"
+                            type="number"
+                            monospace
+                            step="0.05"
+                            min="1"
+                            max="200"
+                            value={edit.officialCrore}
+                            onChange={(e) =>
+                              setPurseEdits({
+                                ...purseEdits,
+                                [f.code]: { ...edit, officialCrore: e.target.value },
+                              })
+                            }
+                          />
+                          <Input
+                            label="Custom simulator purse (₹ Cr)"
+                            type="number"
+                            monospace
+                            step="0.05"
+                            min="1"
+                            max="200"
+                            value={edit.crore}
+                            onChange={(e) =>
+                              setPurseEdits({
+                                ...purseEdits,
+                                [f.code]: { ...edit, crore: e.target.value },
+                              })
+                            }
+                          />
+                          <div className="col-span-2">
+                            <Input
+                              label="Purse notes"
+                              type="text"
+                              value={edit.notes}
+                              onChange={(e) =>
+                                setPurseEdits({
+                                  ...purseEdits,
+                                  [f.code]: { ...edit, notes: e.target.value },
+                                })
+                              }
+                            />
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
                 </div>
               </>
             );
@@ -1333,161 +1261,145 @@ export function AdminDashboardView({
       {tab === 'rules' && (
         <form
           onSubmit={handleSaveRules}
-          className="mt-6 max-w-2xl bg-[#111922] border border-[#1F2B38] rounded-xl p-6 space-y-4"
+          className="mt-6 max-w-2xl bg-[#121923] border border-[#222E3E] rounded-xl p-6 space-y-5"
         >
-          <h2 className="font-display text-2xl font-semibold text-white">
-            Configurable Auction Rules
+          <h2 className="font-display text-2xl font-bold text-[#F3F6FA]">
+            Configurable auction rules
           </h2>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
-            <div>
-              <label className="block text-[#94A3B8] mb-1">Maximum Squad Size</label>
-              <input
-                type="number"
-                min={11}
-                max={30}
-                value={rulesEdit.maxSquadSize}
-                onChange={(e) =>
-                  setRulesEdit({ ...rulesEdit, maxSquadSize: Number(e.target.value) })
-                }
-                className="w-full font-mono bg-[#0A0F14] border border-[#263445] rounded-lg px-3 py-2 text-white"
-              />
-            </div>
-            <div>
-              <label className="block text-[#94A3B8] mb-1">Maximum Overseas Players</label>
-              <input
-                type="number"
-                min={4}
-                max={12}
-                value={rulesEdit.maxOverseas}
-                onChange={(e) =>
-                  setRulesEdit({ ...rulesEdit, maxOverseas: Number(e.target.value) })
-                }
-                className="w-full font-mono bg-[#0A0F14] border border-[#263445] rounded-lg px-3 py-2 text-white"
-              />
-            </div>
-            <div>
-              <label className="block text-[#94A3B8] mb-1">Countdown per Valid Bid (seconds)</label>
-              <input
-                type="number"
-                min={5}
-                max={30}
-                value={rulesEdit.countdownSeconds}
-                onChange={(e) =>
-                  setRulesEdit({ ...rulesEdit, countdownSeconds: Number(e.target.value) })
-                }
-                className="w-full font-mono bg-[#0A0F14] border border-[#263445] rounded-lg px-3 py-2 text-white"
-              />
-            </div>
-            <div>
-              <label className="block text-[#94A3B8] mb-1">AI Minimum Squad Target</label>
-              <input
-                type="number"
-                min={11}
-                max={25}
-                value={rulesEdit.minSquadSize}
-                onChange={(e) =>
-                  setRulesEdit({ ...rulesEdit, minSquadSize: Number(e.target.value) })
-                }
-                className="w-full font-mono bg-[#0A0F14] border border-[#263445] rounded-lg px-3 py-2 text-white"
-              />
-            </div>
-            <div>
-              <label className="block text-[#94A3B8] mb-1">Bid Increment &lt; ₹1 Cr (Lakhs)</label>
-              <input
-                type="number"
-                min={5}
-                max={50}
-                value={rulesEdit.bidIncrementLowLakhs}
-                onChange={(e) =>
-                  setRulesEdit({ ...rulesEdit, bidIncrementLowLakhs: Number(e.target.value) })
-                }
-                className="w-full font-mono bg-[#0A0F14] border border-[#263445] rounded-lg px-3 py-2 text-white"
-              />
-            </div>
-            <div>
-              <label className="block text-[#94A3B8] mb-1">Bid Increment ₹1–5 Cr (Lakhs)</label>
-              <input
-                type="number"
-                min={10}
-                max={100}
-                value={rulesEdit.bidIncrementMidLakhs}
-                onChange={(e) =>
-                  setRulesEdit({ ...rulesEdit, bidIncrementMidLakhs: Number(e.target.value) })
-                }
-                className="w-full font-mono bg-[#0A0F14] border border-[#263445] rounded-lg px-3 py-2 text-white"
-              />
-            </div>
-            <div>
-              <label className="block text-[#94A3B8] mb-1">Bid Increment ₹5 Cr+ (Lakhs)</label>
-              <input
-                type="number"
-                min={25}
-                max={200}
-                value={rulesEdit.bidIncrementHighLakhs}
-                onChange={(e) =>
-                  setRulesEdit({ ...rulesEdit, bidIncrementHighLakhs: Number(e.target.value) })
-                }
-                className="w-full font-mono bg-[#0A0F14] border border-[#263445] rounded-lg px-3 py-2 text-white"
-              />
-            </div>
-            <div>
-              <label className="block text-[#94A3B8] mb-1">AI Reaction Speed (ms)</label>
-              <input
-                type="number"
-                min={600}
-                max={3500}
-                step={100}
-                value={rulesEdit.aiDecisionSpeedMs}
-                onChange={(e) =>
-                  setRulesEdit({ ...rulesEdit, aiDecisionSpeedMs: Number(e.target.value) })
-                }
-                className="w-full font-mono bg-[#0A0F14] border border-[#263445] rounded-lg px-3 py-2 text-white"
-              />
-            </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <Input
+              label="Maximum squad size"
+              type="number"
+              monospace
+              min={11}
+              max={30}
+              value={rulesEdit.maxSquadSize}
+              onChange={(e) =>
+                setRulesEdit({ ...rulesEdit, maxSquadSize: Number(e.target.value) })
+              }
+            />
+            <Input
+              label="Maximum overseas players"
+              type="number"
+              monospace
+              min={4}
+              max={12}
+              value={rulesEdit.maxOverseas}
+              onChange={(e) =>
+                setRulesEdit({ ...rulesEdit, maxOverseas: Number(e.target.value) })
+              }
+            />
+            <Input
+              label="Countdown per valid bid (seconds)"
+              type="number"
+              monospace
+              min={5}
+              max={30}
+              value={rulesEdit.countdownSeconds}
+              onChange={(e) =>
+                setRulesEdit({ ...rulesEdit, countdownSeconds: Number(e.target.value) })
+              }
+            />
+            <Input
+              label="AI minimum squad target"
+              type="number"
+              monospace
+              min={11}
+              max={25}
+              value={rulesEdit.minSquadSize}
+              onChange={(e) =>
+                setRulesEdit({ ...rulesEdit, minSquadSize: Number(e.target.value) })
+              }
+            />
+            <Input
+              label="Bid increment < ₹1 Cr (Lakhs)"
+              type="number"
+              monospace
+              min={5}
+              max={50}
+              value={rulesEdit.bidIncrementLowLakhs}
+              onChange={(e) =>
+                setRulesEdit({ ...rulesEdit, bidIncrementLowLakhs: Number(e.target.value) })
+              }
+            />
+            <Input
+              label="Bid increment ₹1–5 Cr (Lakhs)"
+              type="number"
+              monospace
+              min={10}
+              max={100}
+              value={rulesEdit.bidIncrementMidLakhs}
+              onChange={(e) =>
+                setRulesEdit({ ...rulesEdit, bidIncrementMidLakhs: Number(e.target.value) })
+              }
+            />
+            <Input
+              label="Bid increment ₹5 Cr+ (Lakhs)"
+              type="number"
+              monospace
+              min={25}
+              max={200}
+              value={rulesEdit.bidIncrementHighLakhs}
+              onChange={(e) =>
+                setRulesEdit({ ...rulesEdit, bidIncrementHighLakhs: Number(e.target.value) })
+              }
+            />
+            <Input
+              label="AI reaction speed (ms)"
+              type="number"
+              monospace
+              min={600}
+              max={3500}
+              step={100}
+              value={rulesEdit.aiDecisionSpeedMs}
+              onChange={(e) =>
+                setRulesEdit({ ...rulesEdit, aiDecisionSpeedMs: Number(e.target.value) })
+              }
+            />
           </div>
 
-          <button
-            type="submit"
-            className="inline-flex items-center gap-2 px-5 py-2.5 text-xs font-semibold text-white bg-[#16A34A] hover:bg-[#15803D] rounded-lg transition-colors cursor-pointer"
-          >
-            <Save className="w-4 h-4" />
-            <span>Save Auction Rules</span>
-          </button>
+          <Button type="submit" variant="primary" size="md">
+            <Save className="w-4 h-4" aria-hidden="true" />
+            <span>Save auction rules</span>
+          </Button>
         </form>
       )}
 
       {/* TAB 4: ACTIVE ROOMS & ARCHIVED RECORDS */}
       {tab === 'rooms' && (
         <div className="mt-6 grid grid-cols-1 lg:grid-cols-2 gap-6">
-          <div className="bg-[#111922] border border-[#1F2B38] rounded-xl p-5">
+          <div className="bg-[#121923] border border-[#222E3E] rounded-xl p-5">
             <div className="flex items-center justify-between mb-4">
-              <h2 className="font-display text-xl font-semibold text-white">
-                Active Auction Rooms ({activeRooms.length})
+              <h2 className="font-display text-xl font-bold text-[#F3F6FA]">
+                Active auction rooms ({activeRooms.length})
               </h2>
-              <button
-                type="button"
-                onClick={loadAdminRooms}
-                className="text-xs text-[#D4AF37] hover:underline cursor-pointer"
-              >
+              <Button type="button" variant="ghost" size="sm" onClick={loadAdminRooms}>
                 Refresh
-              </button>
+              </Button>
             </div>
             {activeRooms.length === 0 ? (
-              <p className="text-xs text-[#94A3B8] py-4">No active rooms running.</p>
+              <EmptyState
+                className="border-0 bg-transparent py-6"
+                title="No active rooms"
+                description="Live solo and multiplayer rooms appear here while running."
+              />
             ) : (
-              <div className="divide-y divide-[#1F2B38]">
+              <div className="divide-y divide-[#222E3E]">
                 {activeRooms.map((r) => (
                   <div key={r.code} className="py-3 flex items-center justify-between gap-3 text-xs">
                     <div>
-                      <div className="font-semibold text-white">
-                        {r.name} <span className="font-mono text-[#D4AF37]">({r.code})</span>
+                      <div className="font-semibold text-[#F3F6FA]">
+                        {r.name} <span className="font-mono text-[#E0B341]">({r.code})</span>
                       </div>
-                      <div className="text-[#94A3B8] mt-0.5">
-                        {r.status} · {r.connectedCount}/{r.participantCount} online · {r.soldCount} sold
+                      <div className="text-[#8899AE] mt-0.5">
+                        {r.status} · {r.connectedCount}/{r.participantCount} online · {r.soldCount}{' '}
+                        sold
                       </div>
                     </div>
-                    <button
+                    <Button
                       type="button"
+                      variant="danger"
+                      size="sm"
                       onClick={async () => {
                         try {
                           await api.closeAdminRoom(r.code);
@@ -1497,37 +1409,43 @@ export function AdminDashboardView({
                           handleAdminApiError(err, 'Failed to close room.');
                         }
                       }}
-                      className="text-[#F87171] hover:underline cursor-pointer"
                     >
                       Close
-                    </button>
+                    </Button>
                   </div>
                 ))}
               </div>
             )}
           </div>
 
-          <div className="bg-[#111922] border border-[#1F2B38] rounded-xl p-5">
-            <h2 className="font-display text-xl font-semibold text-white mb-4">
-              Completed Auction Records ({completedAuctions.length})
+          <div className="bg-[#121923] border border-[#222E3E] rounded-xl p-5">
+            <h2 className="font-display text-xl font-bold text-[#F3F6FA] mb-4">
+              Completed auction records ({completedAuctions.length})
             </h2>
             {completedAuctions.length === 0 ? (
-              <p className="text-xs text-[#94A3B8] py-4">No completed auctions saved yet.</p>
+              <EmptyState
+                className="border-0 bg-transparent py-6"
+                title="No archived auctions"
+                description="Finished auctions saved in Results appear here."
+              />
             ) : (
-              <div className="divide-y divide-[#1F2B38]">
+              <div className="divide-y divide-[#222E3E]">
                 {completedAuctions.map((a) => (
                   <div key={a.id} className="py-3 flex items-center justify-between gap-3 text-xs">
                     <div>
-                      <div className="font-semibold text-white">
-                        {a.roomName} <span className="font-mono text-[#D4AF37]">({a.roomCode})</span>
+                      <div className="font-semibold text-[#F3F6FA]">
+                        {a.roomName}{' '}
+                        <span className="font-mono text-[#E0B341]">({a.roomCode})</span>
                       </div>
-                      <div className="text-[#94A3B8] mt-0.5">
+                      <div className="text-[#8899AE] mt-0.5">
                         {a.totalPlayersSold} sold · {formatINR(a.totalSpendLakhs)} ·{' '}
                         {new Date(a.completedAt).toLocaleDateString()}
                       </div>
                     </div>
-                    <button
+                    <Button
                       type="button"
+                      variant="danger"
+                      size="sm"
                       onClick={async () => {
                         try {
                           await api.deleteCompletedAuction(a.id);
@@ -1537,10 +1455,9 @@ export function AdminDashboardView({
                           handleAdminApiError(err, 'Failed to delete archived auction.');
                         }
                       }}
-                      className="text-[#F87171] hover:underline cursor-pointer"
                     >
                       Delete
-                    </button>
+                    </Button>
                   </div>
                 ))}
               </div>
@@ -1554,140 +1471,143 @@ export function AdminDashboardView({
         <div className="mt-6 space-y-6">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
-              <h2 className="font-display text-2xl font-semibold text-white">
-                IPL 2027 Database Validation Report
+              <h2 className="font-display text-2xl font-bold text-[#F3F6FA]">
+                IPL 2027 database validation report
               </h2>
-              <p className="text-xs text-[#94A3B8] mt-0.5">
+              <p className="text-xs text-[#8899AE] mt-0.5">
                 Live integrity audit computed directly from the SQLite database.
               </p>
             </div>
-            <button
+            <Button
               type="button"
-              onClick={loadValidationReport}
+              variant="secondary"
+              size="sm"
               disabled={loadingReport}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-white bg-[#17222E] hover:bg-[#1F2E3D] border border-[#2B3B4E] rounded-lg cursor-pointer disabled:opacity-50"
+              onClick={loadValidationReport}
             >
-              <RefreshCw className={`w-3.5 h-3.5 text-[#D4AF37] ${loadingReport ? 'animate-spin' : ''}`} />
-              <span>{loadingReport ? 'Checking...' : 'Refresh Audit'}</span>
-            </button>
+              <RefreshCw
+                className={`w-3.5 h-3.5 text-[#E0B341] ${loadingReport ? 'animate-spin' : ''}`}
+                aria-hidden="true"
+              />
+              <span>{loadingReport ? 'Checking…' : 'Refresh audit'}</span>
+            </Button>
           </div>
 
           {!validationReport ? (
-            <div className="bg-[#111922] border border-[#1F2B38] rounded-xl p-8 text-center text-xs text-[#94A3B8]">
-              Loading validation audit...
+            <div className="bg-[#121923] border border-[#222E3E] rounded-xl p-6 space-y-3">
+              <Skeleton className="h-6 w-56" />
+              <Skeleton className="h-24 w-full" />
             </div>
           ) : (
             <>
               {/* Top Summary KPIs */}
               <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
-                <div className="bg-[#111922] border border-[#1F2B38] rounded-xl p-4">
-                  <div className="text-[11px] text-[#94A3B8]">Official Auction Pool</div>
-                  <div className="font-mono text-2xl font-bold text-[#22C55E] tabular-nums mt-1">
+                <div className="bg-[#121923] border border-[#222E3E] rounded-xl p-4">
+                  <div className="text-[11px] text-[#8899AE]">Official auction pool</div>
+                  <div className="font-mono text-2xl font-bold text-[#F3F6FA] tabular-nums mt-1">
                     {validationReport.officialPdfAuctionPlayers}
                   </div>
-                  <div className="text-[11px] text-[#64748B] mt-0.5 tabular-nums">
+                  <div className="text-[11px] text-[#8899AE] mt-0.5 tabular-nums">
                     {validationReport.totalAuctionPlayers} total available
                   </div>
                 </div>
-                <div className="bg-[#111922] border border-[#1F2B38] rounded-xl p-4">
-                  <div className="text-[11px] text-[#94A3B8]">Retained Players</div>
-                  <div className="font-mono text-2xl font-bold text-[#D4AF37] tabular-nums mt-1">
+                <div className="bg-[#121923] border border-[#222E3E] rounded-xl p-4">
+                  <div className="text-[11px] text-[#8899AE]">Retained players</div>
+                  <div className="font-mono text-2xl font-bold text-[#E0B341] tabular-nums mt-1">
                     {validationReport.totalRetainedPlayers}
                   </div>
-                  <div className="text-[11px] text-[#64748B] mt-0.5">
-                    184 CSV − Marco Jansen
-                  </div>
+                  <div className="text-[11px] text-[#8899AE] mt-0.5">184 CSV − Marco Jansen</div>
                 </div>
-                <div className="bg-[#111922] border border-[#1F2B38] rounded-xl p-4">
-                  <div className="text-[11px] text-[#94A3B8]">Withdrawn Players</div>
+                <div className="bg-[#121923] border border-[#222E3E] rounded-xl p-4">
+                  <div className="text-[11px] text-[#8899AE]">Withdrawn players</div>
                   <div className="font-mono text-2xl font-bold text-[#F87171] tabular-nums mt-1">
                     {validationReport.totalWithdrawnPlayers}
                   </div>
-                  <div className="text-[11px] text-[#64748B] mt-0.5">
-                    Excluded from pool
-                  </div>
+                  <div className="text-[11px] text-[#8899AE] mt-0.5">Excluded from pool</div>
                 </div>
-                <div className="bg-[#111922] border border-[#1F2B38] rounded-xl p-4">
-                  <div className="text-[11px] text-[#94A3B8]">Official Sets</div>
-                  <div className="font-mono text-2xl font-bold text-white tabular-nums mt-1">
+                <div className="bg-[#121923] border border-[#222E3E] rounded-xl p-4">
+                  <div className="text-[11px] text-[#8899AE]">Official sets</div>
+                  <div className="font-mono text-2xl font-bold text-[#F3F6FA] tabular-nums mt-1">
                     {validationReport.totalOfficialSets}
                   </div>
-                  <div className="text-[11px] text-[#64748B] mt-0.5">
-                    Set 1 BA1 → Set 39 UAL9
-                  </div>
+                  <div className="text-[11px] text-[#8899AE] mt-0.5">Set 1 BA1 → Set 39 UAL9</div>
                 </div>
-                <div className="bg-[#111922] border border-[#1F2B38] rounded-xl p-4">
-                  <div className="text-[11px] text-[#94A3B8]">Franchises</div>
-                  <div className="font-mono text-2xl font-bold text-white tabular-nums mt-1">
+                <div className="bg-[#121923] border border-[#222E3E] rounded-xl p-4">
+                  <div className="text-[11px] text-[#8899AE]">Franchises</div>
+                  <div className="font-mono text-2xl font-bold text-[#F3F6FA] tabular-nums mt-1">
                     {validationReport.totalFranchises}
                   </div>
-                  <div className="text-[11px] text-[#64748B] mt-0.5">
-                    All IPL 2027 teams
-                  </div>
+                  <div className="text-[11px] text-[#8899AE] mt-0.5">All IPL 2027 teams</div>
                 </div>
               </div>
 
               {/* Marco Jansen & Integrity Checks */}
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-                <div className="bg-[#111922] border border-[#1F2B38] rounded-xl p-5 space-y-3">
+                <div className="bg-[#121923] border border-[#222E3E] rounded-xl p-5 space-y-3">
                   <div className="flex items-center gap-2">
-                    <CheckCircle2 className="w-4 h-4 text-[#22C55E]" />
-                    <h3 className="font-display text-lg font-semibold text-white">
-                      Marco Jansen Removal & Integrity Verification
+                    <CheckCircle2 className="w-4 h-4 text-[#4ADE80]" aria-hidden="true" />
+                    <h3 className="font-display text-lg font-bold text-[#F3F6FA]">
+                      Marco Jansen removal &amp; integrity checks
                     </h3>
                   </div>
-                  <div className="divide-y divide-[#1F2B38] text-xs">
+                  <div className="divide-y divide-[#222E3E] text-xs">
                     <div className="py-2 flex justify-between">
-                      <span className="text-[#94A3B8]">Removed from Retained Squads</span>
-                      <span className="font-mono font-semibold text-[#22C55E]">
-                        {validationReport.marcoJansenCheck.removedFromRetained ? 'VERIFIED (YES)' : 'FAILED'}
+                      <span className="text-[#8899AE]">Removed from retained squads</span>
+                      <span className="font-mono font-semibold text-[#4ADE80]">
+                        {validationReport.marcoJansenCheck.removedFromRetained
+                          ? 'VERIFIED (YES)'
+                          : 'FAILED'}
                       </span>
                     </div>
                     <div className="py-2 flex justify-between">
-                      <span className="text-[#94A3B8]">Excluded from Active Auction Pool</span>
-                      <span className="font-mono font-semibold text-[#22C55E]">
-                        {validationReport.marcoJansenCheck.excludedFromAuctionPool ? 'VERIFIED (YES)' : 'FAILED'}
+                      <span className="text-[#8899AE]">Excluded from active auction pool</span>
+                      <span className="font-mono font-semibold text-[#4ADE80]">
+                        {validationReport.marcoJansenCheck.excludedFromAuctionPool
+                          ? 'VERIFIED (YES)'
+                          : 'FAILED'}
                       </span>
                     </div>
                     <div className="py-2 flex justify-between">
-                      <span className="text-[#94A3B8]">PBKS Retained Squad Count</span>
-                      <span className="font-mono font-semibold text-white tabular-nums">
+                      <span className="text-[#8899AE]">PBKS retained squad count</span>
+                      <span className="font-mono font-semibold text-[#F3F6FA] tabular-nums">
                         {validationReport.marcoJansenCheck.pbksRetainedCount} players
                       </span>
                     </div>
                     <div className="py-2 flex justify-between">
-                      <span className="text-[#94A3B8]">Marco Jansen DB Status</span>
+                      <span className="text-[#8899AE]">Marco Jansen DB status</span>
                       <span className="font-mono font-semibold text-[#F87171]">
                         {validationReport.marcoJansenCheck.statusInDb}
                       </span>
                     </div>
                     <div className="py-2 flex justify-between">
-                      <span className="text-[#94A3B8]">PDF Serials 1–282 Contiguous</span>
-                      <span className="font-mono font-semibold text-[#22C55E]">
-                        {validationReport.integrityChecks.pdfSerialContiguous1To282 ? 'PASS' : 'FAIL'}
+                      <span className="text-[#8899AE]">PDF serials 1–282 contiguous</span>
+                      <span className="font-mono font-semibold text-[#4ADE80]">
+                        {validationReport.integrityChecks.pdfSerialContiguous1To282
+                          ? 'PASS'
+                          : 'FAIL'}
                       </span>
                     </div>
                     <div className="py-2 flex justify-between">
-                      <span className="text-[#94A3B8]">PDF Sets 1–39 Contiguous</span>
-                      <span className="font-mono font-semibold text-[#22C55E]">
+                      <span className="text-[#8899AE]">PDF sets 1–39 contiguous</span>
+                      <span className="font-mono font-semibold text-[#4ADE80]">
                         {validationReport.integrityChecks.pdfSetsContiguous1To39 ? 'PASS' : 'FAIL'}
                       </span>
                     </div>
                     <div className="py-2 flex justify-between">
-                      <span className="text-[#94A3B8]">Duplicate Player Records</span>
-                      <span className="font-mono text-white tabular-nums">
+                      <span className="text-[#8899AE]">Duplicate player records</span>
+                      <span className="font-mono text-[#F3F6FA] tabular-nums">
                         {validationReport.integrityChecks.duplicateRecords.length}
                       </span>
                     </div>
                     <div className="py-2 flex justify-between">
-                      <span className="text-[#94A3B8]">Retained / Auction Pool Overlap</span>
-                      <span className="font-mono text-white tabular-nums">
+                      <span className="text-[#8899AE]">Retained / auction pool overlap</span>
+                      <span className="font-mono text-[#F3F6FA] tabular-nums">
                         {validationReport.integrityChecks.retainedAndAuctionOverlap.length}
                       </span>
                     </div>
                     <div className="py-2 flex justify-between">
-                      <span className="text-[#94A3B8]">Invalid Base Prices</span>
-                      <span className="font-mono text-white tabular-nums">
+                      <span className="text-[#8899AE]">Invalid base prices</span>
+                      <span className="font-mono text-[#F3F6FA] tabular-nums">
                         {validationReport.integrityChecks.invalidBasePrices.length}
                       </span>
                     </div>
@@ -1695,69 +1615,81 @@ export function AdminDashboardView({
                 </div>
 
                 {/* Uploaded Files Audit + Missing Source Fields */}
-                <div className="bg-[#111922] border border-[#1F2B38] rounded-xl p-5 space-y-4">
+                <div className="bg-[#121923] border border-[#222E3E] rounded-xl p-5 space-y-4">
                   <div>
-                    <h3 className="font-display text-lg font-semibold text-white mb-2">
-                      Uploaded Source Files Audit
+                    <h3 className="font-display text-lg font-bold text-[#F3F6FA] mb-2">
+                      Uploaded source files audit
                     </h3>
-                    <div className="divide-y divide-[#1F2B38] text-xs">
+                    <div className="divide-y divide-[#222E3E] text-xs">
                       {validationReport.uploadedFilesAudit.map((f) => (
                         <div key={f.file} className="py-2.5 space-y-0.5">
                           <div className="flex items-center justify-between gap-2">
-                            <span className="font-mono text-white truncate">{f.file}</span>
+                            <span className="font-mono text-[#F3F6FA] truncate">{f.file}</span>
                             <span
                               className={`font-mono font-semibold shrink-0 ${
-                                f.status === 'IMPORTED' ? 'text-[#22C55E]' : 'text-[#F59E0B]'
+                                f.status === 'IMPORTED' ? 'text-[#4ADE80]' : 'text-[#E0B341]'
                               }`}
                             >
                               {f.status}
                             </span>
                           </div>
-                          <div className="text-[11px] text-[#94A3B8]">{f.note}</div>
+                          <div className="text-[11px] text-[#8899AE]">{f.note}</div>
                         </div>
                       ))}
                     </div>
                   </div>
 
-                  <div className="pt-3 border-t border-[#1F2B38]">
-                    <h4 className="text-xs font-semibold text-[#D4AF37] mb-2">
-                      Uninvented Missing Fields in Source Files
+                  <div className="pt-3 border-t border-[#222E3E]">
+                    <h4 className="text-xs font-semibold text-[#E0B341] mb-2">
+                      Uninvented missing fields in source files
                     </h4>
-                    <div className="grid grid-cols-2 gap-2 text-[11px] text-[#94A3B8] font-mono tabular-nums">
+                    <div className="grid grid-cols-2 gap-2 text-[11px] text-[#8899AE] font-mono tabular-nums">
                       <div>
                         Retained missing role:{' '}
-                        <span className="text-white">
+                        <span className="text-[#F3F6FA]">
                           {validationReport.integrityChecks.missingDataSummary.retainedMissingRole}
                         </span>
                       </div>
                       <div>
                         Retained missing price:{' '}
-                        <span className="text-white">
+                        <span className="text-[#F3F6FA]">
                           {validationReport.integrityChecks.missingDataSummary.retainedMissingPrice}
                         </span>
                       </div>
                       <div>
                         Retained OS country blank:{' '}
-                        <span className="text-white">
-                          {validationReport.integrityChecks.missingDataSummary.retainedMissingOverseasCountry}
+                        <span className="text-[#F3F6FA]">
+                          {
+                            validationReport.integrityChecks.missingDataSummary
+                              .retainedMissingOverseasCountry
+                          }
                         </span>
                       </div>
                       <div>
                         PDF blank bowling style:{' '}
-                        <span className="text-white">
-                          {validationReport.integrityChecks.missingDataSummary.auctionMissingBowlingStyle}
+                        <span className="text-[#F3F6FA]">
+                          {
+                            validationReport.integrityChecks.missingDataSummary
+                              .auctionMissingBowlingStyle
+                          }
                         </span>
                       </div>
                       <div>
                         PDF blank 2026 team:{' '}
-                        <span className="text-white">
-                          {validationReport.integrityChecks.missingDataSummary.auctionMissingPreviousFranchise}
+                        <span className="text-[#F3F6FA]">
+                          {
+                            validationReport.integrityChecks.missingDataSummary
+                              .auctionMissingPreviousFranchise
+                          }
                         </span>
                       </div>
                       <div>
                         PDF blank state assoc:{' '}
-                        <span className="text-white">
-                          {validationReport.integrityChecks.missingDataSummary.auctionMissingStateAssociation}
+                        <span className="text-[#F3F6FA]">
+                          {
+                            validationReport.integrityChecks.missingDataSummary
+                              .auctionMissingStateAssociation
+                          }
                         </span>
                       </div>
                     </div>
@@ -1767,47 +1699,49 @@ export function AdminDashboardView({
 
               {/* Retained Per Franchise + Specialisms */}
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-                <div className="bg-[#111922] border border-[#1F2B38] rounded-xl p-5">
-                  <h3 className="font-display text-lg font-semibold text-white mb-3">
-                    Retained Players per Franchise ({validationReport.totalRetainedPlayers} Total)
+                <div className="bg-[#121923] border border-[#222E3E] rounded-xl p-5">
+                  <h3 className="font-display text-lg font-bold text-[#F3F6FA] mb-3">
+                    Retained players per franchise ({validationReport.totalRetainedPlayers} total)
                   </h3>
                   <table className="w-full text-left border-collapse text-xs">
                     <thead>
-                      <tr className="border-b border-[#1F2B38] text-[#94A3B8]">
-                        <th className="py-2 pr-3">Franchise</th>
-                        <th className="py-2 px-3 text-right">Total</th>
-                        <th className="py-2 px-3 text-right">Indian</th>
-                        <th className="py-2 px-3 text-right">Overseas</th>
-                        <th className="py-2 pl-3 text-right">Traded</th>
+                      <tr className="border-b border-[#222E3E] text-[#8899AE]">
+                        <th className="py-2 pr-3 font-medium">Franchise</th>
+                        <th className="py-2 px-3 font-medium text-right">Total</th>
+                        <th className="py-2 px-3 font-medium text-right">Indian</th>
+                        <th className="py-2 px-3 font-medium text-right">Overseas</th>
+                        <th className="py-2 pl-3 font-medium text-right">Traded</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-[#1F2B38] font-mono tabular-nums">
+                    <tbody className="divide-y divide-[#222E3E] font-mono tabular-nums">
                       {validationReport.retainedPerFranchise.map((r) => (
                         <tr key={r.franchiseCode}>
-                          <td className="py-2 pr-3 text-white font-semibold">{r.franchiseCode}</td>
-                          <td className="py-2 px-3 text-right text-[#D4AF37]">{r.total}</td>
-                          <td className="py-2 px-3 text-right text-[#CBD5E1]">{r.indian}</td>
-                          <td className="py-2 px-3 text-right text-[#CBD5E1]">{r.overseas}</td>
-                          <td className="py-2 pl-3 text-right text-[#94A3B8]">{r.traded}</td>
+                          <td className="py-2 pr-3 text-[#F3F6FA] font-semibold">
+                            {r.franchiseCode}
+                          </td>
+                          <td className="py-2 px-3 text-right text-[#E0B341]">{r.total}</td>
+                          <td className="py-2 px-3 text-right text-[#A3B2C6]">{r.indian}</td>
+                          <td className="py-2 px-3 text-right text-[#A3B2C6]">{r.overseas}</td>
+                          <td className="py-2 pl-3 text-right text-[#8899AE]">{r.traded}</td>
                         </tr>
                       ))}
                     </tbody>
                   </table>
                 </div>
 
-                <div className="bg-[#111922] border border-[#1F2B38] rounded-xl p-5 space-y-5">
+                <div className="bg-[#121923] border border-[#222E3E] rounded-xl p-5 space-y-5">
                   <div>
-                    <h3 className="font-display text-lg font-semibold text-white mb-3">
-                      Auction Pool by Official Specialism
+                    <h3 className="font-display text-lg font-bold text-[#F3F6FA] mb-3">
+                      Auction pool by official specialism
                     </h3>
-                    <div className="grid grid-cols-2 gap-2 text-xs">
+                    <div className="divide-y divide-[#222E3E] text-xs">
                       {validationReport.playersPerSpecialism.map((sp) => (
                         <div
                           key={sp.specialism}
-                          className="bg-[#0A0F14] border border-[#1F2B38] rounded-lg px-3 py-2 flex items-center justify-between"
+                          className="py-2 flex items-center justify-between"
                         >
-                          <span className="text-[#CBD5E1]">{sp.specialism}</span>
-                          <span className="font-mono font-bold text-[#22C55E] tabular-nums">
+                          <span className="text-[#A3B2C6]">{sp.specialism}</span>
+                          <span className="font-mono font-semibold text-[#F3F6FA] tabular-nums">
                             {sp.count}
                           </span>
                         </div>
@@ -1816,14 +1750,16 @@ export function AdminDashboardView({
                   </div>
 
                   <div>
-                    <h3 className="font-display text-lg font-semibold text-white mb-3">
-                      Auction Pool by Official Category
+                    <h3 className="font-display text-lg font-bold text-[#F3F6FA] mb-3">
+                      Auction pool by official category
                     </h3>
-                    <div className="divide-y divide-[#1F2B38] text-xs">
+                    <div className="divide-y divide-[#222E3E] text-xs">
                       {validationReport.playersPerCategory.map((cat) => (
                         <div key={cat.categoryName} className="py-1.5 flex justify-between">
-                          <span className="text-[#CBD5E1]">{cat.categoryName}</span>
-                          <span className="font-mono text-white tabular-nums">{cat.count}</span>
+                          <span className="text-[#A3B2C6]">{cat.categoryName}</span>
+                          <span className="font-mono text-[#F3F6FA] tabular-nums">
+                            {cat.count}
+                          </span>
                         </div>
                       ))}
                     </div>
@@ -1832,35 +1768,35 @@ export function AdminDashboardView({
               </div>
 
               {/* Complete 39-Set Breakdown Table */}
-              <div className="bg-[#111922] border border-[#1F2B38] rounded-xl p-5">
-                <h3 className="font-display text-lg font-semibold text-white mb-3">
-                  Complete Official Set Sequence ({validationReport.playersPerSet.length} Sets)
+              <div className="bg-[#121923] border border-[#222E3E] rounded-xl p-5">
+                <h3 className="font-display text-lg font-bold text-[#F3F6FA] mb-3">
+                  Complete official set sequence ({validationReport.playersPerSet.length} sets)
                 </h3>
                 <div className="overflow-x-auto max-h-[360px] overflow-y-auto">
                   <table className="w-full text-left border-collapse text-xs">
                     <thead>
-                      <tr className="border-b border-[#1F2B38] text-[#94A3B8]">
-                        <th className="py-2 pr-3">Set #</th>
-                        <th className="py-2 px-3">Set Code</th>
-                        <th className="py-2 px-3">Official Category</th>
-                        <th className="py-2 px-3">Serial Range</th>
-                        <th className="py-2 pl-3 text-right">Players</th>
+                      <tr className="border-b border-[#222E3E] text-[#8899AE]">
+                        <th className="py-2 pr-3 font-medium">Set #</th>
+                        <th className="py-2 px-3 font-medium">Set code</th>
+                        <th className="py-2 px-3 font-medium">Official category</th>
+                        <th className="py-2 px-3 font-medium">Serial range</th>
+                        <th className="py-2 pl-3 font-medium text-right">Players</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-[#1F2B38]">
+                    <tbody className="divide-y divide-[#222E3E]">
                       {validationReport.playersPerSet.map((s) => (
                         <tr key={`${s.setNumber}-${s.setCode}`}>
-                          <td className="py-2 pr-3 font-mono text-white tabular-nums">
+                          <td className="py-2 pr-3 font-mono text-[#F3F6FA] tabular-nums">
                             Set {s.setNumber}
                           </td>
-                          <td className="py-2 px-3 font-mono font-semibold text-[#D4AF37]">
+                          <td className="py-2 px-3 font-mono font-semibold text-[#E0B341]">
                             {s.setCode}
                           </td>
-                          <td className="py-2 px-3 text-[#CBD5E1]">{s.categoryName}</td>
-                          <td className="py-2 px-3 font-mono text-[#94A3B8] tabular-nums">
+                          <td className="py-2 px-3 text-[#A3B2C6]">{s.categoryName}</td>
+                          <td className="py-2 px-3 font-mono text-[#8899AE] tabular-nums">
                             #{s.startSerial} – #{s.endSerial}
                           </td>
-                          <td className="py-2 pl-3 text-right font-mono font-semibold text-[#22C55E] tabular-nums">
+                          <td className="py-2 pl-3 text-right font-mono font-semibold text-[#F3F6FA] tabular-nums">
                             {s.count}
                           </td>
                         </tr>

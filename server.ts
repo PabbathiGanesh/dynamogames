@@ -10,6 +10,7 @@ import type {
   CappedStatus,
   DataMode,
   FranchiseCode,
+  HostRole,
   PlayerAuctionStatus,
   PlayerDataSource,
   PlayerRole,
@@ -299,6 +300,7 @@ const wss = new WebSocketServer({ noServer: true, maxPayload: WS_MAX_PAYLOAD_BYT
 
 interface ClientMeta {
   ws: WebSocket;
+  ip: string;
   roomCode: string | null;
   guestId: string | null;
   sessionToken: string | null;
@@ -382,6 +384,7 @@ wss.on('connection', (ws, req) => {
   const upgradeCookieToken = extractGuestCookie(req.headers.cookie);
   const meta: ClientMeta = {
     ws,
+    ip: getUpgradeClientIp(req),
     roomCode: null,
     guestId: null,
     sessionToken: upgradeCookieToken || null,
@@ -458,6 +461,20 @@ wss.on('connection', (ws, req) => {
           ws.send(JSON.stringify({ type: 'bid:rejected', error: 'Not subscribed to a room.' }));
           return;
         }
+        const rl = checkSlidingRateLimit(
+          `room_bid:${meta.ip}:${meta.guestId}`,
+          300,
+          5 * 60 * 1000
+        );
+        if (!rl.allowed) {
+          ws.send(
+            JSON.stringify({
+              type: 'bid:rejected',
+              error: 'Too many bid requests. Please slow down slightly.',
+            })
+          );
+          return;
+        }
         // Re-verify active guest session on every bid so expired/revoked sessions cannot bid
         const verified = await verifyGuestToken(meta.sessionToken);
         if (ws.readyState !== WebSocket.OPEN) return;
@@ -468,6 +485,10 @@ wss.on('connection', (ws, req) => {
               error: 'Valid guest session required.',
             })
           );
+          return;
+        }
+        if (!auctionEngine.isParticipant(meta.roomCode, verified.guestId)) {
+          ws.send(JSON.stringify({ type: 'bid:rejected', error: 'You are not in this room.' }));
           return;
         }
         const customAmount =
@@ -484,6 +505,20 @@ wss.on('connection', (ws, req) => {
       if (msg.type === 'lot:skip') {
         if (!meta.roomCode || !meta.guestId || !meta.sessionToken) {
           ws.send(JSON.stringify({ type: 'bid:rejected', error: 'Not subscribed to a room.' }));
+          return;
+        }
+        const rl = checkSlidingRateLimit(
+          `room_skip:${meta.ip}:${meta.guestId}`,
+          180,
+          5 * 60 * 1000
+        );
+        if (!rl.allowed) {
+          ws.send(
+            JSON.stringify({
+              type: 'bid:rejected',
+              error: 'Too many skip requests. Please wait a moment.',
+            })
+          );
           return;
         }
         const verified = await verifyGuestToken(meta.sessionToken);
@@ -612,7 +647,10 @@ app.post(
       return;
     }
     setGuestSessionCookie(req, res, recovered.sessionToken);
-    const activeRoom = auctionEngine.findActiveRoomForGuest(recovered.guestId);
+    const activeRoom = auctionEngine.findActiveRoomForGuest(recovered.guestId, {
+      includeVoluntarilyLeft: true,
+      reconnect: true,
+    });
     res.json({
       session: {
         guestId: recovered.guestId,
@@ -637,6 +675,7 @@ app.get(
         authenticated: false,
         session: null,
         activeRoom: null,
+        rejoinableRoom: null,
         sessionExpired: false,
       });
       return;
@@ -651,6 +690,7 @@ app.get(
         authenticated: false,
         session: null,
         activeRoom: null,
+        rejoinableRoom: null,
         sessionExpired: true,
       });
       return;
@@ -658,7 +698,11 @@ app.get(
 
     // Refresh sliding cookie TTL on valid restore
     setGuestSessionCookie(req, res, token);
-    const activeRoom = auctionEngine.findActiveRoomForGuest(guest.guestId);
+    const activeRoom = auctionEngine.findActiveRoomForGuest(guest.guestId, {
+      includeVoluntarilyLeft: false,
+      reconnect: false,
+    });
+    const rejoinableRoom = auctionEngine.findRejoinableRoomForGuest(guest.guestId);
     res.json({
       authenticated: true,
       session: {
@@ -667,6 +711,7 @@ app.get(
         createdAt: guest.createdAt,
       },
       activeRoom,
+      rejoinableRoom,
       sessionExpired: false,
     });
   })
@@ -810,9 +855,42 @@ app.get(
 );
 
 // ================= ROOM & AUCTION ROUTES =================
+const ROOM_RATE_WINDOW_MS = 5 * 60 * 1000;
+
+function enforceRoomRateLimit(
+  req: GuestRequest,
+  res: Response,
+  bucket: string,
+  maxRequests: number,
+  errorMessage: string
+): boolean {
+  const ip = getClientIp(req);
+  const key = req.guest ? `${bucket}:${ip}:${req.guest.guestId}` : `${bucket}:${ip}`;
+  const rl = checkSlidingRateLimit(key, maxRequests, ROOM_RATE_WINDOW_MS);
+  if (!rl.allowed) {
+    res.setHeader('Retry-After', String(rl.retryAfterSeconds));
+    res.status(429).json({ error: errorMessage });
+    return false;
+  }
+  return true;
+}
+
+function ensureRoomMember(req: GuestRequest, res: Response): boolean {
+  const code = req.params.code;
+  if (!auctionEngine.getRoomState(code)) {
+    res.status(404).json({ error: 'Room not found.' });
+    return false;
+  }
+  if (!auctionEngine.isParticipant(code, req.guest!.guestId)) {
+    res.status(403).json({ error: 'Join this room using the room code first.' });
+    return false;
+  }
+  return true;
+}
+
 app.get('/api/rooms/:code/check', (req, res) => {
   const ip = getClientIp(req);
-  const rl = checkSlidingRateLimit(`room_check:${ip}`, 60, 5 * 60 * 1000);
+  const rl = checkSlidingRateLimit(`room_check:${ip}`, 60, ROOM_RATE_WINDOW_MS);
   if (!rl.allowed) {
     res.setHeader('Retry-After', String(rl.retryAfterSeconds));
     res.status(429).json({ error: 'Too many room lookup requests. Please wait a moment.' });
@@ -825,6 +903,17 @@ app.post(
   '/api/rooms',
   requireGuest,
   asyncHandler<GuestRequest>(async (req, res) => {
+    if (
+      !enforceRoomRateLimit(
+        req,
+        res,
+        'room_create',
+        15,
+        'Too many room creation requests. Please wait a moment.'
+      )
+    ) {
+      return;
+    }
     const mode = req.body?.mode === 'SOLO' ? 'SOLO' : 'MULTIPLAYER';
     const dataMode: DataMode =
       req.body?.dataMode === 'CUSTOM_SIMULATOR' ? 'CUSTOM_SIMULATOR' : 'OFFICIAL';
@@ -844,32 +933,59 @@ app.post(
 );
 
 app.post('/api/rooms/:code/join', requireGuest, (req: GuestRequest, res) => {
+  if (
+    !enforceRoomRateLimit(
+      req,
+      res,
+      'room_join',
+      30,
+      'Too many join attempts. Please wait a moment.'
+    )
+  ) {
+    return;
+  }
   const result = auctionEngine.joinRoom(
     req.params.code,
     req.guest!.guestId,
     req.guest!.username
   );
   if (!result.ok) {
-    res.status(400).json({ error: result.error });
+    res.status(result.statusCode || 400).json({ error: result.error });
     return;
   }
-  res.json({ room: result.room });
+  res.json({ room: result.room, rejoined: result.rejoined });
 });
 
 app.get('/api/rooms/:code', requireGuest, (req: GuestRequest, res) => {
-  const room = auctionEngine.getRoomState(req.params.code);
-  if (!room) {
-    res.status(404).json({ error: 'Room not found.' });
+  if (
+    !enforceRoomRateLimit(
+      req,
+      res,
+      'room_get',
+      120,
+      'Too many room state requests. Please wait a moment.'
+    )
+  ) {
     return;
   }
-  if (!auctionEngine.isParticipant(req.params.code, req.guest!.guestId)) {
-    res.status(403).json({ error: 'Join this room using the room code first.' });
-    return;
-  }
+  if (!ensureRoomMember(req, res)) return;
+  const room = auctionEngine.getRoomState(req.params.code)!;
   res.json({ room });
 });
 
 app.post('/api/rooms/:code/franchise', requireGuest, (req: GuestRequest, res) => {
+  if (
+    !enforceRoomRateLimit(
+      req,
+      res,
+      'room_franchise',
+      60,
+      'Too many franchise selection requests. Please wait a moment.'
+    )
+  ) {
+    return;
+  }
+  if (!ensureRoomMember(req, res)) return;
   const franchiseCode = String(req.body?.franchiseCode || '').toUpperCase() as FranchiseCode;
   const result = auctionEngine.selectFranchise(
     req.params.code,
@@ -877,13 +993,25 @@ app.post('/api/rooms/:code/franchise', requireGuest, (req: GuestRequest, res) =>
     franchiseCode
   );
   if (!result.ok) {
-    res.status(400).json({ error: result.error });
+    res.status(result.statusCode || 400).json({ error: result.error });
     return;
   }
   res.json({ room: result.room });
 });
 
 app.post('/api/rooms/:code/ready', requireGuest, (req: GuestRequest, res) => {
+  if (
+    !enforceRoomRateLimit(
+      req,
+      res,
+      'room_ready',
+      60,
+      'Too many ready status updates. Please wait a moment.'
+    )
+  ) {
+    return;
+  }
+  if (!ensureRoomMember(req, res)) return;
   const isReady = Boolean(req.body?.isReady);
   const result = auctionEngine.setReady(req.params.code, req.guest!.guestId, isReady);
   if (!result.ok) {
@@ -897,6 +1025,18 @@ app.post(
   '/api/rooms/:code/start',
   requireGuest,
   asyncHandler<GuestRequest>(async (req, res) => {
+    if (
+      !enforceRoomRateLimit(
+        req,
+        res,
+        'room_start',
+        15,
+        'Too many start requests. Please wait a moment.'
+      )
+    ) {
+      return;
+    }
+    if (!ensureRoomMember(req, res)) return;
     const result = await auctionEngine.startAuction(req.params.code, req.guest!.guestId);
     if (!result.ok) {
       res.status(400).json({ error: result.error });
@@ -907,9 +1047,52 @@ app.post(
 );
 
 app.post('/api/rooms/:code/pause', requireGuest, (req: GuestRequest, res) => {
+  if (
+    !enforceRoomRateLimit(
+      req,
+      res,
+      'room_pause',
+      60,
+      'Too many pause/resume requests. Please wait a moment.'
+    )
+  ) {
+    return;
+  }
+  if (!ensureRoomMember(req, res)) return;
   const result = auctionEngine.togglePause(req.params.code, req.guest!.guestId);
   if (!result.ok) {
-    res.status(400).json({ error: result.error });
+    res.status(result.statusCode || 400).json({ error: result.error });
+    return;
+  }
+  res.json({ room: result.room });
+});
+
+app.post('/api/rooms/:code/transfer-host', requireGuest, (req: GuestRequest, res) => {
+  if (
+    !enforceRoomRateLimit(
+      req,
+      res,
+      'room_transfer_host',
+      20,
+      'Too many host transfer requests. Please wait a moment.'
+    )
+  ) {
+    return;
+  }
+  if (!ensureRoomMember(req, res)) return;
+  const targetGuestId =
+    typeof req.body?.targetGuestId === 'string' ? req.body.targetGuestId.trim() : '';
+  if (!targetGuestId) {
+    res.status(400).json({ error: 'targetGuestId is required.' });
+    return;
+  }
+  const result = auctionEngine.transferHost(
+    req.params.code,
+    req.guest!.guestId,
+    targetGuestId
+  );
+  if (!result.ok) {
+    res.status(result.statusCode || 400).json({ error: result.error });
     return;
   }
   res.json({ room: result.room });
@@ -919,6 +1102,18 @@ app.post(
   '/api/rooms/:code/next',
   requireGuest,
   asyncHandler<GuestRequest>(async (req, res) => {
+    if (
+      !enforceRoomRateLimit(
+        req,
+        res,
+        'room_nav',
+        120,
+        'Too many lot navigation requests. Please wait a moment.'
+      )
+    ) {
+      return;
+    }
+    if (!ensureRoomMember(req, res)) return;
     const result = await auctionEngine.navigateNextPlayer(req.params.code, req.guest!.guestId);
     if (!result.ok) {
       res.status(result.statusCode || 400).json({ error: result.error });
@@ -929,9 +1124,21 @@ app.post(
 );
 
 app.post('/api/rooms/:code/prev', requireGuest, (req: GuestRequest, res) => {
+  if (
+    !enforceRoomRateLimit(
+      req,
+      res,
+      'room_nav',
+      120,
+      'Too many lot navigation requests. Please wait a moment.'
+    )
+  ) {
+    return;
+  }
+  if (!ensureRoomMember(req, res)) return;
   const result = auctionEngine.navigatePreviousPlayer(req.params.code, req.guest!.guestId);
   if (!result.ok) {
-    res.status(400).json({ error: result.error });
+    res.status(result.statusCode || 400).json({ error: result.error });
     return;
   }
   res.json({ room: result.room });
@@ -941,6 +1148,18 @@ app.post(
   '/api/rooms/:code/finish',
   requireGuest,
   asyncHandler<GuestRequest>(async (req, res) => {
+    if (
+      !enforceRoomRateLimit(
+        req,
+        res,
+        'room_finish',
+        15,
+        'Too many finish requests. Please wait a moment.'
+      )
+    ) {
+      return;
+    }
+    if (!ensureRoomMember(req, res)) return;
     const result = await auctionEngine.finishAuctionEarly(req.params.code, req.guest!.guestId);
     if (!result.ok) {
       res.status(result.statusCode || 400).json({ error: result.error });
@@ -951,6 +1170,18 @@ app.post(
 );
 
 app.post('/api/rooms/:code/bid', requireGuest, (req: GuestRequest, res) => {
+  if (
+    !enforceRoomRateLimit(
+      req,
+      res,
+      'room_bid',
+      300,
+      'Too many bid requests. Please slow down slightly.'
+    )
+  ) {
+    return;
+  }
+  if (!ensureRoomMember(req, res)) return;
   const customAmount =
     typeof req.body?.amountLakhs === 'number' && Number.isFinite(req.body.amountLakhs)
       ? req.body.amountLakhs
@@ -968,45 +1199,83 @@ app.post('/api/rooms/:code/bid', requireGuest, (req: GuestRequest, res) => {
 });
 
 app.post('/api/rooms/:code/settings', requireGuest, (req: GuestRequest, res) => {
-  const ip = getClientIp(req);
-  const rl = checkSlidingRateLimit(`room_settings:${ip}:${req.guest!.guestId}`, 30, 5 * 60 * 1000);
-  if (!rl.allowed) {
-    res.setHeader('Retry-After', String(rl.retryAfterSeconds));
-    res.status(429).json({ error: 'Too many room setting updates. Please wait a moment.' });
+  if (
+    !enforceRoomRateLimit(
+      req,
+      res,
+      'room_settings',
+      40,
+      'Too many room setting updates. Please wait a moment.'
+    )
+  ) {
     return;
   }
-  if (!auctionEngine.isParticipant(req.params.code, req.guest!.guestId)) {
-    res.status(403).json({ error: 'Join this room using the room code first.' });
+  if (!ensureRoomMember(req, res)) return;
+
+  const payload: {
+    allowSkip?: boolean;
+    allowLateJoin?: boolean;
+    hostRole?: HostRole;
+  } = {};
+
+  if (req.body?.allowSkip !== undefined) {
+    if (typeof req.body.allowSkip !== 'boolean') {
+      res.status(400).json({ error: 'allowSkip must be a boolean.' });
+      return;
+    }
+    payload.allowSkip = req.body.allowSkip;
+  }
+
+  if (req.body?.allowLateJoin !== undefined) {
+    if (typeof req.body.allowLateJoin !== 'boolean') {
+      res.status(400).json({ error: 'allowLateJoin must be a boolean.' });
+      return;
+    }
+    payload.allowLateJoin = req.body.allowLateJoin;
+  }
+
+  if (req.body?.hostRole !== undefined) {
+    if (req.body.hostRole !== 'PLAYER' && req.body.hostRole !== 'CONDUCTOR') {
+      res.status(400).json({ error: 'hostRole must be PLAYER or CONDUCTOR.' });
+      return;
+    }
+    payload.hostRole = req.body.hostRole;
+  }
+
+  if (
+    payload.allowSkip === undefined &&
+    payload.allowLateJoin === undefined &&
+    payload.hostRole === undefined
+  ) {
+    res.status(400).json({ error: 'At least one room setting must be provided.' });
     return;
   }
-  if (typeof req.body?.allowSkip !== 'boolean') {
-    res.status(400).json({ error: 'allowSkip must be a boolean.' });
-    return;
-  }
-  const result = auctionEngine.setAllowSkip(
+
+  const result = auctionEngine.updateRoomSettings(
     req.params.code,
     req.guest!.guestId,
-    req.body.allowSkip
+    payload
   );
   if (!result.ok) {
-    res.status(400).json({ error: result.error });
+    res.status(result.statusCode || 400).json({ error: result.error });
     return;
   }
   res.json({ room: result.room });
 });
 
 app.post('/api/rooms/:code/skip', requireGuest, (req: GuestRequest, res) => {
-  const ip = getClientIp(req);
-  const rl = checkSlidingRateLimit(`room_skip:${ip}:${req.guest!.guestId}`, 120, 5 * 60 * 1000);
-  if (!rl.allowed) {
-    res.setHeader('Retry-After', String(rl.retryAfterSeconds));
-    res.status(429).json({ error: 'Too many skip requests. Please wait a moment.' });
+  if (
+    !enforceRoomRateLimit(
+      req,
+      res,
+      'room_skip',
+      180,
+      'Too many skip requests. Please wait a moment.'
+    )
+  ) {
     return;
   }
-  if (!auctionEngine.isParticipant(req.params.code, req.guest!.guestId)) {
-    res.status(403).json({ error: 'Join this room using the room code first.' });
-    return;
-  }
+  if (!ensureRoomMember(req, res)) return;
   const expectedPlayerId =
     typeof req.body?.playerId === 'string' && req.body.playerId.trim()
       ? req.body.playerId.trim()
@@ -1029,8 +1298,31 @@ app.post('/api/rooms/:code/skip', requireGuest, (req: GuestRequest, res) => {
 });
 
 app.post('/api/rooms/:code/leave', requireGuest, (req: GuestRequest, res) => {
-  auctionEngine.leaveRoom(req.params.code, req.guest!.guestId);
-  res.json({ ok: true });
+  if (
+    !enforceRoomRateLimit(
+      req,
+      res,
+      'room_leave',
+      30,
+      'Too many leave requests. Please wait a moment.'
+    )
+  ) {
+    return;
+  }
+  if (!ensureRoomMember(req, res)) return;
+  const normalizedCode = req.params.code.trim().toUpperCase();
+  const result = auctionEngine.leaveRoom(normalizedCode, req.guest!.guestId);
+  if (!result.ok) {
+    res.status(400).json({ error: result.error });
+    return;
+  }
+  // Detach any open WebSocket subscriptions for this guest in this room
+  for (const client of clients) {
+    if (client.roomCode === normalizedCode && client.guestId === req.guest!.guestId) {
+      client.roomCode = null;
+    }
+  }
+  res.json({ ok: true, reserved: result.reserved, roomCode: result.roomCode });
 });
 
 // ================= SECURE ADMIN ROUTES (SERVER-SIDE RBAC + HTTP-ONLY COOKIE) =================

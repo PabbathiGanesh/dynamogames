@@ -10,7 +10,9 @@ import {
   FranchisePurseImportReport,
   FranchiseSquadSummary,
   GuestSession,
+  HostRole,
   Player,
+  RejoinableRoomSummary,
   RoomCheckInfo,
   RoomState,
 } from '../shared/types.ts';
@@ -59,6 +61,7 @@ export const api = {
       authenticated: boolean;
       session: GuestSession | null;
       activeRoom: RoomState | null;
+      rejoinableRoom: RejoinableRoomSummary | null;
       sessionExpired: boolean;
     }>('/api/guest/me');
   },
@@ -135,7 +138,7 @@ export const api = {
     });
   },
   joinRoom(code: string) {
-    return request<{ room: RoomState }>(
+    return request<{ room: RoomState; rejoined?: boolean }>(
       `/api/rooms/${encodeURIComponent(code.trim().toUpperCase())}/join`,
       { method: 'POST' }
     );
@@ -194,10 +197,19 @@ export const api = {
       { method: 'POST', body: JSON.stringify({ amountLakhs }) }
     );
   },
-  updateRoomSettings(code: string, payload: { allowSkip: boolean }) {
+  updateRoomSettings(
+    code: string,
+    payload: { allowSkip?: boolean; allowLateJoin?: boolean; hostRole?: HostRole }
+  ) {
     return request<{ room: RoomState }>(
       `/api/rooms/${encodeURIComponent(code)}/settings`,
       { method: 'POST', body: JSON.stringify(payload) }
+    );
+  },
+  transferHost(code: string, targetGuestId: string) {
+    return request<{ room: RoomState }>(
+      `/api/rooms/${encodeURIComponent(code)}/transfer-host`,
+      { method: 'POST', body: JSON.stringify({ targetGuestId }) }
     );
   },
   skipLot(code: string, playerId?: string, lotNumber?: number) {
@@ -207,7 +219,7 @@ export const api = {
     );
   },
   leaveRoom(code: string) {
-    return request<{ ok: boolean }>(
+    return request<{ ok: boolean; reserved?: boolean; roomCode?: string }>(
       `/api/rooms/${encodeURIComponent(code)}/leave`,
       { method: 'POST' }
     );

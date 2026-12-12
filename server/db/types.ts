@@ -19,6 +19,7 @@ import type {
 } from '../../src/shared/types.ts';
 import {
   formatStandardCategory,
+  getHeldSlotsForFranchise,
   ROLE_DEFAULT_IMAGES,
 } from '../../src/shared/types.ts';
 import type {
@@ -496,6 +497,12 @@ export function buildFranchiseSquadSummary(
     else if (cat === 'WICKETKEEPER') wicketkeepersCount += 1;
   }
 
+  const heldSlots = getHeldSlotsForFranchise(franchise.code);
+  const heldSquadSlots = heldSlots.length;
+  const heldOverseasSlots = heldSlots.filter((s) => s.isOverseas).length;
+  const effectiveSquadSize = squadEntries.length + heldSquadSlots;
+  const effectiveOverseasCount = overseasCount + heldOverseasSlots;
+
   return {
     code: franchise.code,
     name: franchise.name,
@@ -512,19 +519,22 @@ export function buildFranchiseSquadSummary(
     auctionSpentLakhs: 0,
     totalSpentLakhs: 0,
     remainingPurseLakhs: startingPurseLakhs,
-    totalSquadSize: squadEntries.length,
+    totalSquadSize: effectiveSquadSize,
     retainedCount: squadEntries.length,
     auctionPurchasedCount: 0,
     indianCount,
-    overseasCount,
+    overseasCount: effectiveOverseasCount,
     battersCount,
     bowlersCount,
     allRoundersCount,
     wicketkeepersCount,
-    availableSquadSlots: Math.max(0, rules.maxSquadSize - squadEntries.length),
-    availableOverseasSlots: Math.max(0, rules.maxOverseas - overseasCount),
+    availableSquadSlots: Math.max(0, rules.maxSquadSize - effectiveSquadSize),
+    availableOverseasSlots: Math.max(0, rules.maxOverseas - effectiveOverseasCount),
     maxSquadSize: rules.maxSquadSize,
     maxOverseas: rules.maxOverseas,
+    heldSlots,
+    heldSquadSlots,
+    heldOverseasSlots,
     players: squadEntries,
   };
 }
